@@ -920,8 +920,6 @@
                   :error="errors['mentor.country']"
                   required
                 />
-                <!-- In Australia, its State (required, a dropdown of its states
-                     and territories); elsewhere typed in (optional). -->
                 <RegistrationTextField
                   id="mentor-state"
                   v-model="forms.mentor.state"
@@ -1235,8 +1233,6 @@
                   :error="errors['supervisor.country']"
                   required
                 />
-                <!-- In Australia, its State (required, a dropdown of its states
-                     and territories); elsewhere typed in (optional). -->
                 <RegistrationTextField
                   id="supervisor-state"
                   v-model="forms.supervisor.state"
@@ -1924,8 +1920,7 @@ if (draft) {
   forms.mentor = { ...blank.mentor, ...draft.forms.mentor, signature: '' }
   forms.supervisor = { ...blank.supervisor, ...draft.forms.supervisor }
 }
-// The countries, and in Australia its states, from the database, for the
-// mentor's dropdowns.
+// Countries and their states from the database for the mentor's dropdowns.
 const mentorCountryOptions = useCountryOptions()
 // Offered as a mentor types their university (Management > Known Universities).
 const universityNames = useUniversityNames()

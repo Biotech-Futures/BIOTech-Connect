@@ -89,8 +89,6 @@
           :error="fieldError('country')"
           :required="markRequired"
         />
-        <!-- In Australia, its State (required, a dropdown of its states and
-             territories); elsewhere typed in (optional). -->
         <RegistrationTextField
           :id="fieldId('state')"
           v-model="student.state"
@@ -185,8 +183,7 @@ const props = withDefaults(
     showInterests?: boolean
     /** Schools the others in their group gave, offered as theirs is typed. */
     schoolSuggestions?: string[]
-    /** States the others in their group gave, for a typed state (outside
-     *  Australia, whose states are a dropdown). */
+    /** States the others in their group gave, for countries without a list. */
     regionSuggestions?: string[]
     /** Its boxes' checks, by their paths (registration/emailFieldCheck): the
      *  state for the address (or school) there now. */
@@ -212,7 +209,7 @@ const YEAR_LEVEL_OPTIONS: AppSelectOption[] = ['9', '10', '11', '12'].map((year)
   value: year,
   label: `Year ${year}`,
 }))
-// The countries, and in Australia its states, from the database, for dropdowns.
+// Countries and their states from the database for dropdowns.
 const countryOptions = useCountryOptions()
 const stateOptions = useStateOptions(() => student.value.country)
 // Another country: its state or region starts again (NSW isn't Algeria's).

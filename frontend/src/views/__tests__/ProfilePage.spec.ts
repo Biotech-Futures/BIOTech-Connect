@@ -301,7 +301,10 @@ describe('Mentor profile', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
       if (init?.method === 'PATCH') return new Response(JSON.stringify(auth.user))
       if (String(input).includes('/registration/countries/')) return new Response(JSON.stringify({ countries: ['Australia', 'New Zealand'] }))
-      if (String(input).includes('/registration/states/')) return new Response(JSON.stringify({ states: ['NSW', 'VIC'] }))
+      if (String(input).includes('/registration/states/')) {
+        const country = new URL(input).searchParams.get('country')
+        return Response.json({ states: country === 'Australia' ? ['NSW', 'VIC'] : ['Auckland', 'Otago'] })
+      }
       if (String(input).includes('/registration/universities/')) {
         return new Response(JSON.stringify({ universities: ['Monash University', 'University of Sydney'] }))
       }
@@ -371,6 +374,16 @@ describe('Mentor profile', () => {
     await wrapper.get('[data-test="mentor-place-form"]').trigger('submit')
     await flushPromises()
     expect(patchBody()).toEqual({ country: 'Australia', state: 'NSW' })
+
+    vi.mocked(fetch).mockClear()
+    await wrapper.get('[data-test="mentor-place-edit"]').trigger('click')
+    await pickAppSelect(wrapper, '[data-test="mentor-country"]', 'New Zealand')
+    await flushPromises()
+    expect(await appSelectLabels(wrapper, '[data-test="mentor-state"]')).toEqual(['Auckland', 'Otago'])
+    await pickAppSelect(wrapper, '[data-test="mentor-state"]', 'Otago')
+    await wrapper.get('[data-test="mentor-place-form"]').trigger('submit')
+    await flushPromises()
+    expect(patchBody()).toEqual({ country: 'New Zealand', state: 'Otago' })
     wrapper.unmount()
   })
 
@@ -405,6 +418,7 @@ describe('Admin profile', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
       if (init?.method === 'PATCH') return new Response(JSON.stringify(auth.user))
       if (String(input).includes('/registration/countries/')) return new Response(JSON.stringify({ countries: ['Australia', 'New Zealand'] }))
+      if (String(input).includes('/registration/states/')) return Response.json({ states: ['Auckland', 'Otago'] })
       return new Response(JSON.stringify([]))
     }))
   })
@@ -430,7 +444,7 @@ describe('Admin profile', () => {
     // Their email and status here too, the rows they edit hidden meanwhile.
     expect(wrapper.text()).not.toContain('Account Status:')
     await wrapper.get('[data-test="admin-email"]').setValue('Adah@Biotech.example')
-    await wrapper.get('[data-test="mentor-state-name"]').setValue('Otago')
+    await pickAppSelect(wrapper, '[data-test="mentor-state"]', 'Otago')
     await pickAppSelect(wrapper, '[data-test="admin-status"]', 'Inactive')
     expect(wrapper.text()).toContain("you won't be able to sign in until another admin makes you Active again")
     await wrapper.get('[data-test="mentor-place-form"]').trigger('submit')

@@ -1987,8 +1987,8 @@ def update_user(user_id: int, input_data: Dict[str, Any], initiated_by=None) -> 
             user.state_id = state_obj.id
             user.country_id = state_obj.country_id  # keep the pair coherent
 
-    # A state typed in, for a country with no list to pick from (outside
-    # Australia): found or added as registering does. Blank clears it.
+    # For a country without a list, use the typed region as registration does.
+    # Blank clears it.
     if "stateName" in input_data:
         region = input_data["stateName"]
         if region is not None and not isinstance(region, str):

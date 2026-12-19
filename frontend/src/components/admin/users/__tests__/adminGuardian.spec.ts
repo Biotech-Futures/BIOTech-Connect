@@ -801,7 +801,8 @@ describe('admin user detail: a student edited part by part', () => {
   const editAccount = async (wrapper: ReturnType<typeof openDetail>) => {
     vi.mocked(fetchAdminCountries).mockResolvedValue([
       { id: 1, countryName: 'Australia' },
-      { id: 2, countryName: 'New Zealand' }
+      { id: 2, countryName: 'New Zealand' },
+      { id: 3, countryName: 'Holy See' }
     ])
     vi.mocked(fetchAdminStates).mockResolvedValue([
       { id: 11, stateName: 'NSW', countryName: 'Australia' },
@@ -827,7 +828,7 @@ describe('admin user detail: a student edited part by part', () => {
     expect(wrapper.find('[data-test="admin-account-form"]').exists()).toBe(false)
   })
 
-  it("picks Australia's states, and types the state elsewhere", async () => {
+  it('picks states from the selected country', async () => {
     vi.mocked(updateAdminUser).mockResolvedValue({ msg: 'ok', data: student() })
     const wrapper = openDetail(inNsw())
     await editAccount(wrapper)
@@ -835,16 +836,29 @@ describe('admin user detail: a student edited part by part', () => {
     expect(await appSelectLabels(wrapper, '[data-test="admin-state-select"]')).toEqual(['NSW', 'VIC'])
     await wrapper.find('[data-test="admin-state-select"] input').trigger('blur')
 
-    // A new country clears the state, now typed.
     await pick(wrapper, 'admin-country-select', 'New Zealand')
-    expect(wrapper.find('[data-test="admin-state-select"]').exists()).toBe(false)
-    const typed = wrapper.find('[data-test="admin-state-text"]')
-    expect((typed.element as HTMLInputElement).value).toBe('')
-    await typed.setValue('Auckland')
+    expect(await appSelectLabels(wrapper, '[data-test="admin-state-select"]')).toEqual(['Auckland'])
+    await pick(wrapper, 'admin-state-select', 'Auckland')
 
     await wrapper.find('[data-test="admin-account-form"]').trigger('submit')
     await flushPromises()
-    expect(updateAdminUser).toHaveBeenCalledWith(7, { countryId: 2, stateName: 'Auckland' })
+    expect(updateAdminUser).toHaveBeenCalledWith(7, { countryId: 2, stateId: 21 })
+  })
+
+  it('accepts a typed state when the selected country has no regions', async () => {
+    vi.mocked(updateAdminUser).mockResolvedValue({ msg: 'ok', data: student() })
+    const wrapper = openDetail(inNsw())
+    await editAccount(wrapper)
+
+    await pick(wrapper, 'admin-country-select', 'Holy See')
+    expect(wrapper.find('[data-test="admin-state-select"]').exists()).toBe(false)
+    const typed = wrapper.find('[data-test="admin-state-text"]')
+    expect((typed.element as HTMLInputElement).value).toBe('')
+    await typed.setValue('Vatican City')
+
+    await wrapper.find('[data-test="admin-account-form"]').trigger('submit')
+    await flushPromises()
+    expect(updateAdminUser).toHaveBeenCalledWith(7, { countryId: 3, stateName: 'Vatican City' })
   })
 
   it('picks Status without typing, as a plain dropdown', async () => {

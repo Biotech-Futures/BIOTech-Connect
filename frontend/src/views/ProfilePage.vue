@@ -116,7 +116,7 @@
             <label v-if="auth.isAdmin" class="student-edit-form__wide">Email<input v-model.trim="mentorPlace.email" class="app-input" type="email" maxlength="254" data-test="admin-email" /></label>
             <label>Country<AppSelect v-model="mentorPlace.country" class="app-input" :options="mentorCountryOptions" placeholder="Select a country" data-test="mentor-country" @change="mentorPlace.state = ''" /></label>
             <label>State
-              <AppSelect v-if="mentorStateOptions.length" v-model="mentorPlace.state" class="app-input" :options="mentorStateOptions" placeholder="Choose a state" data-test="mentor-state" />
+              <AppSelect v-if="mentorStateOptions.length" v-model="mentorPlace.state" class="app-input" :options="mentorStateOptions" placeholder="Choose a state" data-test="mentor-state" :clearable="!isAustralia(mentorPlace.country)" />
               <input v-else v-model.trim="mentorPlace.state" class="app-input" maxlength="255" data-test="mentor-state-name" />
             </label>
             <label v-if="auth.isAdmin">Status<AppSelect v-model="mentorPlace.status" class="app-input" :options="ADMIN_STATUS_OPTIONS" :searchable="false" data-test="admin-status" /></label>
@@ -1034,7 +1034,7 @@ const saveMentorPlace = () => {
     error.value = 'Choose your state or territory.'
     return
   }
-  saveMentor({ ...own, country, state }, () => (mentorPlaceEditing.value = false))
+  saveMentor({ ...own, country, state: state ?? '' }, () => (mentorPlaceEditing.value = false))
 }
 
 // Mentor Details: as their admin panel has them, nothing required.

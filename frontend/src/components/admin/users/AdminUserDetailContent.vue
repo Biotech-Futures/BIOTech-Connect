@@ -93,8 +93,7 @@
             @update:model-value="pickCountry"
           />
         </div>
-        <!-- Australia's states to pick; elsewhere, typed. -->
-        <label v-if="!inAustralia" class="admin-users-detail__item">
+        <label v-if="!hasStatePicker" class="admin-users-detail__item">
           <span class="admin-users-detail__label">State</span>
           <input
             v-model.trim="form.stateName"
@@ -114,9 +113,9 @@
             data-test="admin-state-select"
             :options="stateOptions"
             :loading="placesLoading"
-            :searchable="false"
+            :clearable="!inAustralia"
             placeholder="Choose a state"
-            required
+            :required="inAustralia"
           />
         </div>
         <div class="admin-users-detail__item">
@@ -1466,11 +1465,10 @@ const payloadFor = (part: Part): Record<string, unknown> | string => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Enter a valid email address.'
     const account: Record<string, unknown> = {}
     if (email !== (user.email || '').toLowerCase()) account.email = email
-    // The pair goes together, so a new country never keeps the old state:
-    // Australia's picked, elsewhere's typed.
+    // The pair goes together, so a new country never keeps the old state.
     const countryChanged = form.countryId !== (user.country?.id ?? null)
-    if (inAustralia.value) {
-      if (form.stateId === null) return 'Choose a state or territory.'
+    if (hasStatePicker.value) {
+      if (inAustralia.value && form.stateId === null) return 'Choose a state or territory.'
       if (countryChanged || form.stateId !== (user.state?.id ?? null)) {
         account.countryId = form.countryId
         account.stateId = form.stateId
@@ -1626,13 +1624,13 @@ const countryName = computed(
 )
 const inAustralia = computed(() => countryName.value === 'Australia')
 
-// Australia's states: one is needed, as registering asks.
 const stateOptions = computed<AppSelectOption[]>(() =>
   stateList.value
     .filter((state) => state.countryName === countryName.value)
     .map((state) => ({ value: state.id, label: state.stateName }))
     .sort(byLabel)
 )
+const hasStatePicker = computed(() => inAustralia.value || stateOptions.value.length > 0)
 
 // A new country clears the state, which belonged to the old one.
 const pickCountry = (value: AppSelectOption['value']) => {

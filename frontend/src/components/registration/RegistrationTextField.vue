@@ -26,7 +26,7 @@
       :required="required"
       @input="$emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"
     ></textarea>
-    <!-- Given options (e.g. Australia's states), a dropdown of them instead. -->
+    <!-- Given options, render a dropdown. -->
     <AppSelect
       v-else-if="options"
       :id="id"
@@ -40,6 +40,7 @@
       :aria-describedby="describedBy"
       :required="required"
       :disabled="disabled"
+      :clearable="optional && !required"
       @update:model-value="(value) => $emit('update:modelValue', String(value ?? ''))"
     />
     <!-- With suggestions, they drop down under it as the site's lists do. -->

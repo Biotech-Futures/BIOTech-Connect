@@ -1082,12 +1082,17 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).toContain('Register students individually or outside of groups using a spreadsheet')
   })
 
-  it("offers the database's countries, and Australia's states, as dropdowns", async () => {
-    const countries = ['Australia', 'New Zealand']
+  it('offers states for the selected country and falls back to text without regions', async () => {
+    const countries = ['Australia', 'New Zealand', 'Holy See']
     const states = ['ACT', 'NSW', 'NT', 'QLD', 'SA', 'TAS', 'VIC', 'WA']
-    const send = vi.fn<typeof fetch>(async (url) =>
-      new Response(JSON.stringify(String(url).includes('/states/') ? { states } : { countries })),
-    )
+    const send = vi.fn<typeof fetch>(async (url) => {
+      const path = new URL(String(url))
+      if (!path.pathname.endsWith('/states/')) return Response.json({ countries })
+      const selected = path.searchParams.get('country')
+      return Response.json({
+        states: selected === 'Australia' ? states : selected === 'New Zealand' ? ['Auckland', 'Otago'] : [],
+      })
+    })
     vi.stubGlobal('fetch', send)
     const wrapper = mountPage('supervisor')
     await clickButton(wrapper, 'Register one student')
@@ -1113,10 +1118,19 @@ describe('canonical registration intake', () => {
     expect(appSelectText(wrapper, '#supervisorIndividual-student-state')).toBe('VIC')
 
     await pickAppSelect(wrapper, '#supervisorIndividual-student-country', 'New Zealand')
+    await flushPromises()
+    expect(state().attributes('role')).toBe('combobox')
+    expect(appSelectText(wrapper, '#supervisorIndividual-student-state')).toBe('')
+    expect(wrapper.get('#supervisorIndividual-student-state-label').text()).toBe('State (Optional)')
+    expect(await appSelectLabels(wrapper, '#supervisorIndividual-student-state')).toEqual(['Auckland', 'Otago'])
+    await pickAppSelect(wrapper, '#supervisorIndividual-student-state', 'Otago')
+
+    await pickAppSelect(wrapper, '#supervisorIndividual-student-country', 'Holy See')
+    await flushPromises()
     // A text box to type in.
     expect(state().element.tagName).toBe('INPUT')
     expect(state().attributes('role')).toBeUndefined()
-    // Elsewhere still State, but optional; the Australian state isn't kept.
+    // A state from the previous country isn't kept.
     expect(wrapper.get('#supervisorIndividual-student-state-label').text()).toBe('State (Optional)')
     expect((state().element as HTMLInputElement).value).toBe('')
   })

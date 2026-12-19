@@ -1,5 +1,10 @@
 """The registration form's country and state dropdowns: as the database holds
 them, open to anyone (registration is)."""
+from importlib import import_module
+from types import SimpleNamespace
+
+from django.apps import apps
+from django.db import connection
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -33,6 +38,19 @@ class RegistrationStatesTests(TestCase):
     def test_none_for_no_country_or_one_without_states(self):
         self.assertEqual(self.client.get(URL).json(), {"states": []})
         self.assertEqual(self.client.get(URL, {"country": "Atlantis"}).json(), {"states": []})
+
+    def test_world_subdivision_seed_preserves_existing_states(self):
+        usa = Countries.objects.create(country_name="USA")
+        california = CountryStates.objects.create(country=usa, state_name="california")
+        Countries.objects.create(country_name="Holy See")
+        migration = import_module("apps.groups.migrations.0019_load_world_subdivisions")
+        for _ in range(2):
+            migration.add_missing_subdivisions(apps, SimpleNamespace(connection=connection))
+
+        self.assertIn("Wellington", self.client.get(URL, {"country": "New Zealand"}).json()["states"])
+        self.assertEqual(self.client.get(URL, {"country": "Holy See"}).json(), {"states": []})
+        self.assertEqual(CountryStates.objects.filter(country=usa).count(), 51)
+        self.assertEqual(CountryStates.objects.get(pk=california.pk).state_name, "california")
 
 
 class RegistrationCountriesTests(TestCase):

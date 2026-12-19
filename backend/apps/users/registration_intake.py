@@ -1126,9 +1126,7 @@ class RegistrationCountriesView(APIView):
 
 
 class RegistrationStatesView(APIView):
-    """GET ?country=Australia: that country's states as the database holds
-    them (Australia's loaded by groups' 0013 migration), for the registration
-    form's dropdown. Open to anyone, as registration is."""
+    """List the chosen country's states or equivalent regions for public registration."""
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []

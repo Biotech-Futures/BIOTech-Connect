@@ -330,9 +330,7 @@ export const createGuardian = (): GuardianDetails => ({
 
 export const isAustralia = (country: string) => country.trim().toLowerCase() === 'australia'
 
-/** The location field after Country: Australia's State (required, from the
- *  database's states), else a Region (optional, typed in). */
-// Called State everywhere; it's required in Australia alone (see isAustralia).
+/** State is required for Australia and optional elsewhere. */
 export const stateLabel = () => 'State'
 
 export const createStudent = (options: { deferGuardian?: boolean } = {}): StudentDetails => ({

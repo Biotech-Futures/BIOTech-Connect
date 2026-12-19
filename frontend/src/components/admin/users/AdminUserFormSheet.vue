@@ -84,8 +84,7 @@
                 @change="onFormCountryChange"
               />
             </div>
-            <!-- Picked from the list where the country has one (Australia's),
-                 else typed, as registering takes it. -->
+            <!-- Offer the selected country's list when available. -->
             <!-- Beside Country always: greyed out until a country is picked. -->
             <div class="form-field">
               <label class="form-label" for="f-state">State</label>
@@ -95,10 +94,9 @@
                 :model-value="form.stateId ?? null"
                 class="form-input app-input"
                 :options="stateOptions"
-                :searchable="false"
                 :disabled="form.countryId === undefined"
                 :placeholder="form.countryId === undefined ? 'Choose a country first' : 'Choose a state'"
-                @update:model-value="(value) => (form.stateId = value === null ? undefined : Number(value))"
+                @update:model-value="(value) => (form.stateId = value === null ? null : Number(value))"
               />
               <input
                 v-else
@@ -572,7 +570,7 @@ interface UserForm {
   email: string
   role: UserRole
   countryId?: number
-  stateId?: number
+  stateId?: number | null
   /** Typed, for a country with no list of states. */
   stateName: string
   schoolName: string
@@ -717,7 +715,7 @@ const formStates = computed(() => {
 })
 
 const onFormCountryChange = () => {
-  form.stateId = undefined
+  form.stateId = form.countryId === undefined ? undefined : null
   form.stateName = ''
 }
 
@@ -1203,8 +1201,8 @@ const submitForm = async () => {
     if (id === undefined) return undefined
     return props.countries.find((country) => country.id === id)?.countryName
   }
-  const resolveStateName = (id?: number) => {
-    if (id === undefined) return undefined
+  const resolveStateName = (id?: number | null) => {
+    if (id == null) return undefined
     return props.states.find((state) => state.id === id)?.stateName
   }
 
