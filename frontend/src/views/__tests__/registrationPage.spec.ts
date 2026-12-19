@@ -112,7 +112,7 @@ describe('canonical registration intake', () => {
     }
   })
 
-  it('keeps student-created groups at up to five members, starting with just Member 1', async () => {
+  it('keeps student-created groups between two and five member slots', async () => {
     const wrapper = mountPage()
     try {
       await clickButton(wrapper, 'Student')
@@ -125,9 +125,8 @@ describe('canonical registration intake', () => {
       expect(wrapper.findAll('.student-entry')).toHaveLength(5)
       const add = wrapper.findAll('button').find((button) => button.text() === 'Add member')!
       expect(add.attributes('disabled')).toBeDefined()
-      // Teammates may join later by the code: every one can be removed.
-      for (let index = 0; index < 4; index += 1) await clickButton(wrapper, 'Remove')
-      expect(wrapper.findAll('.student-entry')).toHaveLength(1)
+      for (let index = 0; index < 3; index += 1) await clickButton(wrapper, 'Remove')
+      expect(wrapper.findAll('.student-entry')).toHaveLength(2)
       expect(
         wrapper.findAll('.student-entry__heading button').map((button) => button.text()),
       ).not.toContain('Remove')
@@ -665,10 +664,16 @@ describe('canonical registration intake', () => {
     // Every member's own Areas of Interest (optional), as Member 1's.
     expect(wrapper.find('input[name="studentTeam-teammates-0-interests"]').exists()).toBe(true)
 
-    // Left empty, Member 2 isn't asked for (Member 1 may register alone).
+    expect(wrapper.get('#studentTeam-teammates-0-firstName').attributes('required')).toBeDefined()
+    expect(wrapper.find('.student-entry button.btn-outline-danger').exists()).toBe(false)
+    expect(setup.validateCurrentStep()).toBe(false)
+    expect(setup.errors['studentTeam.teammates.0.firstName']).toBeTruthy()
+
+    await clickButton(wrapper, 'Add member')
+    expect(wrapper.get('#studentTeam-teammates-1-firstName').attributes('required')).toBeUndefined()
     setup.validateCurrentStep()
-    expect(Object.keys(setup.errors).filter((key) => key.includes('teammates'))).toEqual([])
-    // Any of it given, all of it is.
+    expect(Object.keys(setup.errors).some((key) => key.includes('teammates.1'))).toBe(false)
+
     await wrapper.get('#studentTeam-teammates-0-firstName').setValue('Jamie')
     setup.validateCurrentStep()
     expect(setup.errors['studentTeam.teammates.0.lastName']).toBeTruthy()
@@ -1248,7 +1253,7 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).toContain('Jordan Rivera')
     expect(wrapper.text()).toContain('jordan@example.test')
     expect(wrapper.text()).toContain('Member 2')
-    expect(wrapper.text()).toContain('There may be up to 5 students per group.')
+    expect(wrapper.text()).toContain('Groups can have 2 to 5 students.')
     const optional = wrapper.get('.defer-control input')
     expect((optional.element as HTMLInputElement).checked).toBe(false)
     expect(wrapper.find('#studentTeam-teammates-0-guardian-firstName').exists()).toBe(false)

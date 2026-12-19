@@ -140,8 +140,7 @@ class GroupMemberInterestTests(MultiStudentSetup, TestCase):
 
 
 class JoinGroupTests(MultiStudentSetup, TestCase):
-    """A student given a group's code joins it at once, while it has room;
-    a student's group may start with just them."""
+    """A student given a group's code joins it at once while it has room."""
 
     def registered_group(self, count=2):
         response = self.post_batch(batch("student_team", count))
@@ -229,12 +228,6 @@ class JoinGroupTests(MultiStudentSetup, TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("group.joinCode", response.data["fields"])
 
-    def test_a_student_may_start_a_group_alone(self):
-        response = self.post_batch(batch("student_team", 1))
-        self.assertEqual(response.status_code, 201, response.data)
-        group = Groups.objects.get(code=response.data["group_code"])
-        self.assertEqual(GroupMembership.objects.filter(group=group, membership_role="student").count(), 1)
-
     def test_a_student_group_has_at_most_five(self):
         response = self.post_batch(batch("student_team", 6))
         self.assertEqual(response.status_code, 400)
@@ -269,10 +262,13 @@ class StudentGroupPlacedTests(MultiStudentSetup, TestCase):
         self.assertIsNotNone(Groups.objects.get(code=response.data["group_code"]).placed_at)
 
     def test_one_on_their_own_waits_until_a_teammate_joins(self):
-        response = self.post_batch(batch("student_team", 1))
+        response = self.post_batch(batch("student_team"))
         self.assertEqual(response.status_code, 201, response.data)
         group = Groups.objects.get(code=response.data["group_code"])
-        self.assertIsNone(group.placed_at)
+        # Represent a group created before the two-student minimum.
+        GroupMembership.objects.filter(group=group, membership_role="student").latest("pk").delete()
+        group.placed_at = None
+        group.save(update_fields=["placed_at"])
 
         body = batch("student_team", 1, offset=20)
         body["payload"]["group"] = {"joinCode": group.code}

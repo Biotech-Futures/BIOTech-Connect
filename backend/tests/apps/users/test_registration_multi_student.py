@@ -327,9 +327,8 @@ class MultiStudentTests(MultiStudentSetup, TestCase):
         self.assertFalse(StudentProfile.objects.exists())
 
     def test_group_counts_and_individual_counts_match_the_frontend(self):
-        # A student's group may start with just them (the rest join by its code).
         for journey, count in (
-            ("student_team", 6),
+            ("student_team", 1), ("student_team", 6),
             ("supervisor_group", 1), ("supervisor_group", 6),
             ("supervisor_individual", 2),
         ):

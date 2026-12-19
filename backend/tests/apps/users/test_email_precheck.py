@@ -256,13 +256,13 @@ class LimitTests(PrecheckTestCase):
     @override_settings(EMAIL_PRECHECK_IP_HOURLY_LOOKUPS=3)
     def test_the_budget_is_per_ip_and_per_hour(self):
         self.start(self.unsupervised(batch("student_team", 2)))
-        spent = self.start(self.unsupervised(batch("student_team", 1, offset=10)))
-        other_ip = self.start(self.unsupervised(batch("student_team", 1, offset=20)), REMOTE_ADDR="198.51.100.7")
+        spent = self.start(self.unsupervised(batch("student_team", 2, offset=10)))
+        other_ip = self.start(self.unsupervised(batch("student_team", 2, offset=20)), REMOTE_ADDR="198.51.100.7")
 
         self.assertEqual(spent.data["status"], "done")
-        self.assertEqual(EmailCheckJob.objects.get(pk=spent.data["jobId"]).skipped, 2)
+        self.assertEqual(EmailCheckJob.objects.get(pk=spent.data["jobId"]).skipped, 3)
         self.assertEqual(other_ip.data["status"], "started")
-        self.assertEqual(len(self.checked), 5)
+        self.assertEqual(len(self.checked), 6)
 
     @override_settings(EMAIL_PRECHECK_IP_HOURLY_LOOKUPS=3)
     def test_a_signed_in_supervisor_isnt_held_to_the_ip_budget(self):

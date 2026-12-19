@@ -180,6 +180,7 @@ const props = withDefaults(
     section: 'identity' | 'profile' | 'guardian' | 'full' | 'teammate'
     errors: Record<string, string>
     allowGuardianDefer?: boolean
+    requiredTeammate?: boolean
     showInterests?: boolean
     /** Schools the others in their group gave, offered as theirs is typed. */
     schoolSuggestions?: string[]
@@ -224,9 +225,7 @@ watch(
 )
 
 const showIdentity = computed(() => ['identity', 'full', 'teammate'].includes(props.section))
-// A group member (teammate) is asked for only once any of their details are
-// given, so their fields carry no *.
-const markRequired = computed(() => props.section !== 'teammate')
+const markRequired = computed(() => props.section !== 'teammate' || props.requiredTeammate)
 // A group member (teammate) gives their school, year and location too.
 const showProfile = computed(() => ['profile', 'full', 'teammate'].includes(props.section))
 const showGuardian = computed(

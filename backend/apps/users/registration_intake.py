@@ -223,12 +223,8 @@ class IntakeInput(StrictInput):
             elif joining:
                 if count != 1:
                     errors["payload.students"] = "Joining a group registers only you."
-            # A student's group may start with just them; a supervisor's has two or more.
-            elif not (1 if journey == "student_team" else 2) <= count <= GROUP_MAX_STUDENTS:
-                errors["payload.students"] = (
-                    "A group can have up to five students." if journey == "student_team"
-                    else "A group must contain two to five students."
-                )
+            elif not 2 <= count <= GROUP_MAX_STUDENTS:
+                errors["payload.students"] = "A group must contain two to five students."
             # Shared interests are optional here: a student group has none
             # (each member has their own), and nor may Register one student's
             # group (students added). Register a student group asks for them

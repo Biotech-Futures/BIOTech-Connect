@@ -520,7 +520,7 @@
                   <!-- Its members: Member 1 (the student), then the others. -->
                   <div class="section-divider">
                     <h3>Group members</h3>
-                    <p>There may be up to 5 students per group.</p>
+                    <p>Include at least one teammate. Groups can have 2 to 5 students.</p>
                   </div>
                   <div class="student-entry student-entry--first creator-summary">
                     <div class="student-entry__heading">
@@ -547,8 +547,9 @@
                     class="student-entry"
                   >
                     <div class="student-entry__heading">
-                      <h3>Member {{ index + 2 }}</h3>
+                      <h3>Member {{ index + 2 }}{{ index === 0 ? ' (Required)' : '' }}</h3>
                       <button
+                        v-if="index > 0"
                         type="button"
                         class="btn btn-outline-danger btn-sm"
                         @click="removeStudentTeammate(index)"
@@ -560,6 +561,7 @@
                       v-model:student="forms.studentTeam.teammates[index]"
                       :prefix="`studentTeam.teammates.${index}`"
                       section="teammate"
+                      :required-teammate="index === 0"
                       :errors="errors"
                       :school-suggestions="teamSchoolsBesides(index)"
                       :region-suggestions="teamRegionsBesides(index)"
@@ -1917,6 +1919,9 @@ if (draft) {
   const blank = createRegistrationForms()
   forms.studentIndividual = { ...blank.studentIndividual, ...draft.forms.studentIndividual }
   forms.studentTeam = { ...blank.studentTeam, ...draft.forms.studentTeam }
+  if (!forms.studentTeam.teammates.length) {
+    addStudentTeammate()
+  }
   forms.mentor = { ...blank.mentor, ...draft.forms.mentor, signature: '' }
   forms.supervisor = { ...blank.supervisor, ...draft.forms.supervisor }
 }
@@ -2975,14 +2980,12 @@ const validateCurrentStep = () => {
       else if (result?.state === 'full') clientErrors['studentTeam.joinCode'] = JOIN_CODE_FULL
     } else if (step === 2) {
       validateSupervisor(forms.studentTeam.supervisor, 'studentTeam.supervisor')
-      // Up to 5 with them: teammates may also join later by the code.
       if (forms.studentTeam.teammates.length > 4) {
         clientErrors['studentTeam.size'] = 'A group can have up to 5 students, including you.'
       }
-      // Every member's school, year and location, as Member 1's. A member
-      // left empty isn't asked for (nor registered).
+      // Member 2 is required. Additional empty rows are skipped.
       forms.studentTeam.teammates.forEach((student, index) => {
-        if (isBlankStudent(student)) return
+        if (index > 0 && isBlankStudent(student)) return
         validateStudentIdentity(student, `studentTeam.teammates.${index}`)
         validateStudentProfile(student, `studentTeam.teammates.${index}`)
         validateGuardian(student, `studentTeam.teammates.${index}`)
@@ -3276,7 +3279,7 @@ const continueJoining = () => {
 }
 
 // A member added starts in Member 1's country, the likeliest; it can be changed.
-const addStudentTeammate = () => {
+function addStudentTeammate() {
   if (forms.studentTeam.teammates.length < 4) {
     const teammate = createPendingPeer()
     teammate.country = forms.studentTeam.creator.country
@@ -3298,7 +3301,7 @@ watch(
 )
 
 const removeStudentTeammate = (index: number) => {
-  if (forms.studentTeam.teammates.length > 0) {
+  if (index > 0 && index < forms.studentTeam.teammates.length) {
     forms.studentTeam.teammates.splice(index, 1)
     reindexStudentErrors('studentTeam.teammates', index)
   }
