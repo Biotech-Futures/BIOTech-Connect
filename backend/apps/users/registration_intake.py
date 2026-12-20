@@ -30,6 +30,7 @@ from apps.groups.models import (
     Countries, CountryStates, GroupAutoNameUnavailable, GroupCodeReservation, GroupCodeUnavailable,
     GroupInterest, GroupMembership, Groups,
 )
+from apps.groups.models.country_states import normalize_state_name
 from apps.groups.services import sync_supervisor_memberships_for_student
 from apps.resources.models import RoleAssignmentHistory
 from apps.submissions.services import current_cohort
@@ -486,7 +487,7 @@ def resolve_location(student):
         country_name__iexact=student["country"], defaults={"country_name": student["country"]},
     )
     state = None
-    region = student["state"]
+    region = normalize_state_name(country.country_name, student["state"])
     if region and region.casefold() != country.country_name.casefold():
         state, _ = CountryStates.objects.get_or_create(
             country=country, state_name__iexact=region, defaults={"state_name": region},

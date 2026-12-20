@@ -1530,6 +1530,11 @@ class InternationalGeographyImportTests(TestCase):
         self.assertEqual(user.state.state_name, "Zednorth")
         self.assertEqual(user.state.country_id, user.country_id)
 
+    def test_import_canonicalizes_new_south_wales(self):
+        self._import_mentor(country="Australia", state="New South Wales")
+        user = User.objects.get(email="zed-mentor@example.com")
+        self.assertEqual(user.state.state_name, "NSW")
+
     def test_serialized_user_exposes_country_separately_from_state(self):
         self._import_mentor()
         user = User.objects.get(email="zed-mentor@example.com")
@@ -1904,6 +1909,11 @@ class AdminUserTypedStateTests(TestCase):
         update_user(self.user.id, {"stateName": "Auckland"})
         update_user(self.user.id, {"stateName": ""})
         self.assertIsNone(self._state())
+
+    def test_update_canonicalizes_new_south_wales(self):
+        australia, _ = Countries.objects.get_or_create(country_name="Australia")
+        update_user(self.user.id, {"countryId": australia.pk, "stateName": "New South Wales"})
+        self.assertEqual(self._state().state_name, "NSW")
 
 
 class AdminStudentPronounsTests(TestCase):

@@ -9,6 +9,8 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from apps.groups.models import Countries, CountryStates
+from apps.users.models import User
+from apps.users.registration_intake import resolve_location
 
 URL = "/api/v1/registration/states/"
 
@@ -38,6 +40,31 @@ class RegistrationStatesTests(TestCase):
     def test_none_for_no_country_or_one_without_states(self):
         self.assertEqual(self.client.get(URL).json(), {"states": []})
         self.assertEqual(self.client.get(URL, {"country": "Atlantis"}).json(), {"states": []})
+
+    def test_merges_new_south_wales_into_nsw_and_reassigns_users(self):
+        nsw = CountryStates.objects.get(country=self.australia, state_name="NSW")
+        legacy = CountryStates.objects.create(country=self.australia, state_name="New South Wales")
+        user = User.objects.create_user(email="legacy@example.com", country=self.australia, state=legacy)
+        migration = import_module("apps.groups.migrations.0020_merge_new_south_wales")
+        migration.merge_new_south_wales(apps, SimpleNamespace(connection=connection))
+
+        user.refresh_from_db()
+        self.assertEqual(user.state_id, nsw.pk)
+        self.assertEqual(self.client.get(URL, {"country": "Australia"}).json()["states"], ["ACT", "NSW", "VIC"])
+
+    def test_renames_the_existing_row_when_there_is_no_nsw_record(self):
+        CountryStates.objects.filter(country=self.australia, state_name="NSW").delete()
+        legacy = CountryStates.objects.create(country=self.australia, state_name="New South Wales")
+        migration = import_module("apps.groups.migrations.0020_merge_new_south_wales")
+        migration.merge_new_south_wales(apps, SimpleNamespace(connection=connection))
+
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.state_name, "NSW")
+
+    def test_registration_reuses_nsw_for_the_full_name(self):
+        _, state = resolve_location({"country": "Australia", "state": "New South Wales"})
+        self.assertEqual(state.state_name, "NSW")
+        self.assertFalse(CountryStates.objects.filter(country=self.australia, state_name="New South Wales").exists())
 
     def test_world_subdivision_seed_preserves_existing_states(self):
         usa = Countries.objects.create(country_name="USA")
