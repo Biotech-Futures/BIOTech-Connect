@@ -113,32 +113,37 @@
       />
     </template>
 
-    <div v-if="showGuardian" class="guardian-editor">
-      <label v-if="allowGuardianDefer" class="defer-control">
-        <input v-model="provideGuardian" type="checkbox" />
-        <span>
-          <strong>Add guardian contact (optional)</strong>
-          <small>
-            If not provided now, the student will need to add these details before guardian
-            permission can be requested.
-          </small>
-        </span>
-      </label>
+    <div
+      v-if="showGuardian"
+      class="guardian-editor"
+      :role="allowGuardianDefer ? 'group' : undefined"
+      :aria-labelledby="allowGuardianDefer ? fieldId('guardian-question') : undefined"
+      :aria-describedby="allowGuardianDefer ? fieldId('guardian-context') : undefined"
+    >
+      <div v-if="allowGuardianDefer" class="guardian-intro">
+        <strong :id="fieldId('guardian-question')">
+          Do you know this {{ section === 'teammate' ? 'team member' : 'student' }}’s guardian contact details? (Optional)
+        </strong>
+        <small :id="fieldId('guardian-context')">
+          If not provided now, the student will need to add these details before guardian
+          permission can be requested.
+        </small>
+      </div>
 
-      <div v-if="!student.guardianDeferred" class="student-editor__grid">
+      <div v-if="allowGuardianDefer || !student.guardianDeferred" class="student-editor__grid">
         <RegistrationTextField
           :id="fieldId('guardian.firstName')"
           v-model="student.guardian.firstName"
           label="Guardian first name"
           :error="fieldError('guardian.firstName')"
-          :required="markRequired"
+          :required="guardianRequired"
         />
         <RegistrationTextField
           :id="fieldId('guardian.lastName')"
           v-model="student.guardian.lastName"
           label="Guardian last name"
           :error="fieldError('guardian.lastName')"
-          :required="markRequired"
+          :required="guardianRequired"
         />
         <RegistrationTextField
           :id="fieldId('guardian.email')"
@@ -146,7 +151,7 @@
           label="Guardian email"
           type="email"
           :error="fieldError('guardian.email')"
-          :required="markRequired"
+          :required="guardianRequired"
           wide
           @blur="emit('box-left', 'guardian.email')"
         />
@@ -160,7 +165,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, watch, watchEffect } from 'vue'
 
 import AppSelect, { type AppSelectOption } from '@/components/AppSelect.vue'
 import EmailCheckNote from '@/components/registration/EmailCheckNote.vue'
@@ -233,12 +238,16 @@ const showGuardian = computed(
     ['guardian', 'full'].includes(props.section) ||
     (props.section === 'teammate' && props.allowGuardianDefer),
 )
-const provideGuardian = computed({
-  get: () => !student.value.guardianDeferred,
-  set: (value: boolean) => {
-    student.value.guardianDeferred = !value
-  },
-})
+const guardianRequired = computed(() =>
+  props.allowGuardianDefer ? !student.value.guardianDeferred : markRequired.value,
+)
+
+// Blank optional contact defers permission. Once started, validate the full contact.
+watchEffect(() => {
+  if (!props.allowGuardianDefer) return
+  const { firstName, lastName, email } = student.value.guardian
+  student.value.guardianDeferred = ![firstName, lastName, email].some((value) => value.trim())
+}, { flush: 'sync' })
 const safePrefix = computed(() => props.prefix.replace(/[^a-zA-Z0-9_-]/g, '-'))
 const fieldId = (field: string) => `${safePrefix.value}-${field.replace(/\./g, '-')}`
 const fieldError = (field: string) => props.errors[`${props.prefix}.${field}`]
@@ -269,10 +278,8 @@ const fieldError = (field: string) => props.errors[`${props.prefix}.${field}`]
 }
 
 .guardian-editor {
-  padding-top: 26px;
   display: grid;
   gap: 22px;
-  border-top: 1px solid var(--registration-line);
 }
 
 .select-field {
@@ -334,35 +341,18 @@ const fieldError = (field: string) => props.errors[`${props.prefix}.${field}`]
   line-height: 1.35;
 }
 
-.defer-control {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  cursor: pointer;
-}
-
-/* In rem, as its text is, so it stays centred on the heading's line at any
-   text size: half that line (0.9rem at 1.6) less half the box. */
-.defer-control input {
-  flex: 0 0 auto;
-  width: 1.125rem;
-  height: 1.125rem;
-  margin-top: calc((0.9rem * 1.6 - 1.125rem) / 2);
-  accent-color: var(--registration-green);
-}
-
-.defer-control span {
+.guardian-intro {
   display: grid;
   gap: 3px;
 }
 
-.defer-control strong {
+.guardian-intro strong {
   color: var(--registration-ink);
-  font-size: 0.9rem;
+  font-size: 1.05rem;
   line-height: 1.6;
 }
 
-.defer-control small {
+.guardian-intro small {
   color: var(--registration-muted);
   font-size: 0.82rem;
   line-height: 1.45;

@@ -1211,7 +1211,12 @@ describe('canonical registration intake', () => {
     const setup = wrapper.vm as unknown as {
       currentStep: number
       maxReachedStep: number
-      forms: { studentTeam: { creator: ReturnType<typeof createStudent> } }
+      forms: {
+        studentTeam: {
+          creator: ReturnType<typeof createStudent>
+          teammates: ReturnType<typeof createStudent>[]
+        }
+      }
     }
     Object.assign(setup.forms.studentTeam.creator, {
       firstName: 'Jordan',
@@ -1227,7 +1232,7 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).not.toContain('Mutual Area(s) of Interest')
     // Their guardian on Your profile, after their profile; their supervisor on Group.
     expect(wrapper.text()).not.toContain("Enter your supervisor's name and email. These details are required. Your supervisor can be a teacher or a parent.")
-    expect(wrapper.text()).not.toContain('Add guardian contact (optional)')
+    expect(wrapper.text()).not.toContain('guardian contact details? (Optional)')
     expect(
       wrapper.get('#studentTeam-creator-guardian-firstName').attributes('required'),
     ).toBeDefined()
@@ -1254,11 +1259,21 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).toContain('jordan@example.test')
     expect(wrapper.text()).toContain('Member 2')
     expect(wrapper.text()).toContain('Groups can have 2 to 5 students.')
-    const optional = wrapper.get('.defer-control input')
-    expect((optional.element as HTMLInputElement).checked).toBe(false)
-    expect(wrapper.find('#studentTeam-teammates-0-guardian-firstName').exists()).toBe(false)
-    await optional.setValue(true)
-    expect(wrapper.find('#studentTeam-teammates-0-guardian-firstName').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Do you know this team member’s guardian contact details? (Optional)')
+    expect(wrapper.get('.guardian-intro small').text().replace(/\s+/g, ' ')).toBe(
+      'If not provided now, the student will need to add these details before guardian permission can be requested.',
+    )
+    const guardianFirstName = wrapper.get('#studentTeam-teammates-0-guardian-firstName')
+    const guardianEmail = wrapper.get('#studentTeam-teammates-0-guardian-email')
+    const teammate = setup.forms.studentTeam.teammates[0]
+    expect(teammate.guardianDeferred).toBe(true)
+    expect(guardianEmail.attributes('required')).toBeUndefined()
+    await guardianFirstName.setValue('Jamie')
+    expect(teammate.guardianDeferred).toBe(false)
+    expect(guardianEmail.attributes('required')).toBeDefined()
+    await guardianFirstName.setValue('')
+    expect(teammate.guardianDeferred).toBe(true)
+    expect(guardianEmail.attributes('required')).toBeUndefined()
     await clickButton(wrapper, 'Edit your details')
     expect(setup.currentStep).toBe(0)
     expect(wrapper.get('#studentTeam-creator-firstName').element).toHaveProperty('value', 'Jordan')
