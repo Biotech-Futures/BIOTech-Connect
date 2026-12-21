@@ -400,6 +400,25 @@ class AdminViewApiTests(TestCase):
         self.assertIn("student1@example.com", emails)
         self.assertIn("mentor1@example.com", emails)
 
+    def test_saved_country_or_state_conditions_run_as_and_in_either_order(self):
+        other_country = Countries.objects.create(country_name="Canada")
+        other_state = CountryStates.objects.create(country=other_country, state_name="NSW")
+        User.objects.create_user(email="other@example.com", country=other_country, state=other_state)
+        country = {"field": "country", "operator": "equals", "value": "Australia"}
+        state = {"field": "state", "operator": "equals", "value": "NSW"}
+        for first, second in ((country, state), (state, country)):
+            with self.subTest(first=first["field"]):
+                view = AdminView.objects.create(
+                    name="NSW in Australia",
+                    advanced_conditions=[first, {**second, "logic": "OR"}],
+                )
+                response = self.client.get(f"/api/v1/admin/view/{view.id}/run/")
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(
+                    {user["email"] for user in response.data["data"]["items"]},
+                    {"student1@example.com", "inactive_student@example.com"},
+                )
+
     # ========================================================================
     # 4. CSV EXPORT
     # ========================================================================

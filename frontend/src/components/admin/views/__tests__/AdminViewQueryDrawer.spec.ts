@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import AdminViewQueryDrawer from '../AdminViewQueryDrawer.vue'
 import * as adminAPI from '@/utils/adminAPI'
+import { appSelectLabels, pickAppSelect } from '@/__tests__/appSelect'
 
 vi.mock('@/utils/adminAPI', async (importOriginal) => {
   const actual = await importOriginal<typeof adminAPI>()
@@ -9,8 +10,14 @@ vi.mock('@/utils/adminAPI', async (importOriginal) => {
     ...actual,
     createAdminView: vi.fn(),
     updateAdminView: vi.fn(),
-    fetchAdminCountries: vi.fn().mockResolvedValue([{ id: 1, countryName: 'Australia' }]),
-    fetchAdminStates: vi.fn().mockResolvedValue([{ id: 1, stateName: 'NSW' }]),
+    fetchAdminCountries: vi.fn().mockResolvedValue([
+      { id: 1, countryName: 'Australia' },
+      { id: 2, countryName: 'Canada' },
+    ]),
+    fetchAdminStates: vi.fn().mockResolvedValue([
+      { id: 1, stateName: 'NSW', countryName: 'Australia' },
+      { id: 2, stateName: 'Ontario', countryName: 'Canada' },
+    ]),
   }
 })
 
@@ -106,7 +113,10 @@ describe('AdminViewQueryDrawer.vue', () => {
       targetRoles: ['mentor'],
       accountStatus: 'inactive',
       engagementStatus: 'matched',
-      advancedConditions: [{ field: 'state', operator: 'equals', value: 'NSW' }],
+      advancedConditions: [
+        { field: 'country', operator: 'equals', value: 'Australia' },
+        { field: 'state', operator: 'equals', value: 'NSW', logic: 'OR' },
+      ],
       visibleColumns: ['name', 'email', 'state'],
     }
 
@@ -117,6 +127,9 @@ describe('AdminViewQueryDrawer.vue', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Edit View')
+    const connector = wrapper.get('.conditions-builder__logic-pill')
+    expect(connector.text()).toBe('AND')
+    expect(connector.attributes('disabled')).toBeDefined()
     const nameInput = wrapper.find('#view-name')
     expect((nameInput.element as HTMLInputElement).value).toBe('Existing View')
 
@@ -129,8 +142,39 @@ describe('AdminViewQueryDrawer.vue', () => {
       42,
       expect.objectContaining({
         name: 'Updated View',
+        advancedConditions: [
+          { field: 'country', operator: 'equals', value: 'Australia' },
+          { field: 'state', operator: 'equals', value: 'NSW', logic: 'AND' },
+        ],
       })
     )
     expect(wrapper.emitted('saved')![0][0]).toEqual(mockUpdatedView)
+  })
+
+  it('requires a country equality and limits State choices to that country', async () => {
+    const wrapper = mountDrawer()
+    await flushPromises()
+    await wrapper.get('#view-name').setValue('State filter')
+    const add = wrapper.get('.conditions-builder__add-rule-btn')
+    await add.trigger('click')
+    await pickAppSelect(wrapper, '#cond-field-0', 'State')
+    expect(wrapper.get('#cond-val-0').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Please create a condition selecting a country first')
+    await wrapper.get('form').trigger('submit.prevent')
+    expect(adminAPI.createAdminView).not.toHaveBeenCalled()
+
+    await add.trigger('click')
+    await pickAppSelect(wrapper, '#cond-val-1', 'Australia')
+    expect(wrapper.get('.conditions-builder__logic-pill').attributes('disabled')).toBeDefined()
+    expect(await appSelectLabels(wrapper, '#cond-val-0')).toEqual(['Select state...', 'NSW'])
+    await pickAppSelect(wrapper, '#cond-val-0', 'NSW')
+
+    await pickAppSelect(wrapper, '#cond-val-1', 'Canada')
+    expect(wrapper.text()).toContain('Please select a state belonging to the selected country')
+    expect(await appSelectLabels(wrapper, '#cond-val-0')).toEqual(['Select state...', 'Ontario'])
+
+    await pickAppSelect(wrapper, '#cond-op-1', 'not equals')
+    expect(wrapper.get('#cond-val-0').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Please create a condition selecting a country first')
   })
 })

@@ -35,6 +35,8 @@
         id="state-filter"
         :model-value="filters.state"
         :options="stateOptions"
+        :disabled="!hasSelectedCountry"
+        :placeholder="hasSelectedCountry ? undefined : 'Select a country first'"
         :searchable="false"
         @update:model-value="(value) => emitPatch('state', value)"
       />
@@ -93,15 +95,12 @@ const filterCountryNames = computed(() =>
   )
 )
 
-const visibleStates = computed(() => {
-  if (props.filters.country === 'all') return props.states
-  return props.states.filter((state) => state.countryName === props.filters.country)
-})
-
-const stateOptionLabel = (state: AdminUserState) =>
-  props.filters.country === 'all' && state.countryName
-    ? `${state.stateName} · ${state.countryName}`
-    : state.stateName
+const hasSelectedCountry = computed(() => props.filters.country !== 'all')
+const visibleStates = computed(() =>
+  hasSelectedCountry.value
+    ? props.states.filter((state) => state.countryName === props.filters.country)
+    : []
+)
 
 const roleOptions = computed<AppSelectOption[]>(() => [
   { value: 'all', label: 'All roles' },
@@ -115,7 +114,7 @@ const countryOptions = computed<AppSelectOption[]>(() => [
 
 const stateOptions = computed<AppSelectOption[]>(() => [
   { value: 'all', label: 'All states' },
-  ...visibleStates.value.map((state) => ({ value: state.stateName, label: stateOptionLabel(state) }))
+  ...visibleStates.value.map((state) => ({ value: state.stateName, label: state.stateName }))
 ])
 
 const IN_GROUP_OPTIONS: AppSelectOption[] = [
