@@ -836,7 +836,12 @@ export const payloadForRegistrationJourney = (
     case 'mentor':
       return { mentor: forms.mentor }
     case 'supervisor':
-      return { supervisor: forms.supervisor }
+      return {
+        supervisor: {
+          ...forms.supervisor,
+          school: forms.supervisor.relationship === 'teacher' ? forms.supervisor.school : '',
+        },
+      }
   }
 }
 

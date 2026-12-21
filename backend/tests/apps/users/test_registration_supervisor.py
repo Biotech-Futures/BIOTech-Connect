@@ -85,7 +85,6 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
             "supervisor.firstName": supervisor_body(firstName=""),
             "supervisor.lastName": supervisor_body(lastName=""),
             "supervisor.email": supervisor_body(email="not-an-email"),
-            # A school is needed, from a parent as from a teacher.
             "supervisor.school": supervisor_body(school=""),
             "supervisor.relationship": supervisor_body(relationship="principal"),
             "supervisor.pronounsOther": supervisor_body(pronouns="Other", pronounsOther=""),
@@ -105,10 +104,13 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
         self.assertEqual(response.status_code, 201, response.data)
 
     def test_a_parent_and_their_pronouns(self):
-        response, _ = self.register(supervisor_body(relationship="parent", pronouns="Other", pronounsOther="xe/xem"))
+        body = supervisor_body(relationship="parent", pronouns="Other", pronounsOther="xe/xem")
+        del body["payload"]["supervisor"]["school"]
+        response, _ = self.register(body)
         self.assertEqual(response.status_code, 201, response.data)
         user = User.objects.get(email="teacher@example.com")
         self.assertEqual(user.pronouns, "xe/xem")
+        self.assertIsNone(SupervisorProfile.objects.get(user=user).school_name)
         self.assertEqual(RegistrationSubmission.objects.get(student=user).supervisor_mode, "parent")
         response, _ = self.register(supervisor_body(email="other@example.com", pronouns="she/her"))
         self.assertEqual(User.objects.get(email="other@example.com").pronouns, "she/her")

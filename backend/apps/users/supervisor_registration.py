@@ -65,7 +65,7 @@ class SupervisorInput(StrictInput):
     firstName = serializers.CharField(max_length=150)
     lastName = serializers.CharField(max_length=150)
     email = serializers.EmailField(max_length=254)
-    school = serializers.CharField(max_length=255)
+    school = serializers.CharField(max_length=255, allow_blank=True, default="")
     relationship = serializers.ChoiceField(choices=tuple(MODES))
     country = serializers.CharField(max_length=255)
     state = serializers.CharField(max_length=255, allow_blank=True, default="")
@@ -85,6 +85,10 @@ class SupervisorInput(StrictInput):
 
     def validate(self, data):
         errors = {}
+        if data["relationship"] == "teacher" and not data["school"]:
+            errors["school"] = "Enter your school."
+        if data["relationship"] == "parent":
+            data["school"] = ""
         if data["country"].casefold() == "australia" and not data["state"]:
             errors["state"] = "Choose your state or territory."
         if data["pronouns"] == "Other" and not data["pronounsOther"]:
@@ -112,6 +116,7 @@ def save_supervisor(supervisor: dict, now, *, returning: User | None = None) -> 
     deactivated by Start new year) gets their account back, active again,
     with this form's details in place of last year's, as a mentor does."""
     country, state = resolve_location(supervisor)
+    school = supervisor["school"] or None
     pronouns = supervisor["pronounsOther"] if supervisor["pronouns"] == "Other" else supervisor["pronouns"]
     role = get_role_by_name(ROLE_SUPERVISOR)
     if returning is None:
@@ -121,7 +126,7 @@ def save_supervisor(supervisor: dict, now, *, returning: User | None = None) -> 
             account_status=User.AccountStatus.ACTIVE, is_active=True, activated_at=now,
         )
         RoleAssignmentHistory.objects.create(user=user, role=role, valid_from=now, valid_to=None)
-        SupervisorProfile.objects.create(user=user, school_name=supervisor["school"])
+        SupervisorProfile.objects.create(user=user, school_name=school)
         return user
     user = returning
     user.first_name, user.last_name = supervisor["firstName"], supervisor["lastName"]
@@ -135,7 +140,8 @@ def save_supervisor(supervisor: dict, now, *, returning: User | None = None) -> 
         Q(valid_to__isnull=True) | Q(valid_to__gte=now), user=user, role=role,
     ).exists():
         RoleAssignmentHistory.objects.create(user=user, role=role, valid_from=now, valid_to=None)
-    SupervisorProfile.objects.update_or_create(user=user, defaults={"school_name": supervisor["school"]})
+    defaults = {"school_name": school} if school else {}
+    SupervisorProfile.objects.update_or_create(user=user, defaults=defaults)
     return user
 
 

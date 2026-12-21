@@ -379,7 +379,7 @@ describe('canonical registration intake', () => {
     await clickButton(wrapper, 'Supervisor')
     expect(wrapper.get('.page-title').text()).toBe('Register as a supervisor')
     expect(wrapper.get('.page-subtitle').text()).toBe(
-      'Share your contact details and school, and review information. Supervisors can be teachers or parents.',
+      'Supervisors can be teachers or parents. Share your contact details and tell us how you supervise students.',
     )
   })
 
@@ -1279,7 +1279,7 @@ describe('canonical registration intake', () => {
     expect(wrapper.get('#studentTeam-creator-firstName').element).toHaveProperty('value', 'Jordan')
   })
 
-  it("registers a supervisor as a mentor's registration goes: contact, school, review", async () => {
+  it('asks for a school only when a supervisor selects Teacher', async () => {
     const wrapper = mountPage()
     // No invitation to ask Support for any more.
     expect(wrapper.text()).not.toContain('for an invitation')
@@ -1287,7 +1287,7 @@ describe('canonical registration intake', () => {
     expect(wrapper.get('.journey-context .page-title').text()).toBe('Register as a supervisor')
     expect(wrapper.findAll('.step-navigation .tab-pill').map((step) => step.text())).toEqual([
       '1Contact',
-      '2School & profile',
+      '2Profile',
       '3Review',
     ])
 
@@ -1309,42 +1309,52 @@ describe('canonical registration intake', () => {
     Object.assign(setup.forms.supervisor, { firstName: 'Sam', lastName: 'Teacher', email: 'teacher@example.com' })
     expect(setup.validateCurrentStep()).toBe(true)
 
-    // Then their school with teacher or parent beside it and where it is (a
-    // state in Australia). No pronouns or photo.
+    // Then their supervisor relationship and location.
     setup.currentStep = 1
     await wrapper.vm.$nextTick()
     expect(wrapper.find('#supervisor-email').exists()).toBe(false)
     const grid = wrapper.findAll('.field-grid .registration-field__label').map((label) => label.text())
-    expect(grid.slice(0, 2)).toEqual(['School *', 'Teacher or parent *'])
+    expect(grid[0]).toBe('Teacher or parent *')
+    const school = wrapper.get('#supervisor-school')
+    const schoolSlot = school.element.closest('.registration-field')
+    expect(schoolSlot?.classList.contains('supervisor-school--hidden')).toBe(true)
+    expect(school.attributes('disabled')).toBeDefined()
+    expect(schoolSlot?.nextElementSibling?.contains(wrapper.get('#supervisor-country').element)).toBe(true)
+    expect(schoolSlot?.nextElementSibling?.nextElementSibling?.contains(wrapper.get('#supervisor-state').element)).toBe(true)
     expect(wrapper.find('#supervisor-pronouns').exists()).toBe(false)
     expect(wrapper.find('#supervisor-profilePhoto').exists()).toBe(false)
     setup.forms.supervisor.country = 'Australia'
     expect(setup.validateCurrentStep()).toBe(false)
     expect(setup.errors).toMatchObject({
-      'supervisor.school': 'Enter your school.',
       'supervisor.relationship': 'Choose teacher or parent.',
       'supervisor.state': 'Enter your state.',
     })
-    Object.assign(setup.forms.supervisor, {
-      school: 'Example High',
-      relationship: 'parent',
-      state: 'NSW',
-    })
+    setup.forms.supervisor.state = 'NSW'
+    await pickAppSelect(wrapper, '#supervisor-relationship', 'Teacher')
+    expect(schoolSlot?.classList.contains('supervisor-school--hidden')).toBe(false)
+    expect(school.attributes('required')).toBeDefined()
+    expect(setup.validateCurrentStep()).toBe(false)
+    expect(setup.errors['supervisor.school']).toBe('Enter your school.')
+    await wrapper.get('#supervisor-school').setValue('Example High')
+    expect(setup.validateCurrentStep()).toBe(true)
+    await pickAppSelect(wrapper, '#supervisor-relationship', 'Parent')
+    expect(schoolSlot?.classList.contains('supervisor-school--hidden')).toBe(true)
+    expect(school.attributes('disabled')).toBeDefined()
     expect(setup.validateCurrentStep()).toBe(true)
 
     // Review, with the policies to agree to before Submit registration.
     setup.currentStep = 2
     await wrapper.vm.$nextTick()
-    expect(wrapper.findAll('.review-section h3').map((title) => title.text())).toEqual(['Supervisor', 'School'])
+    expect(wrapper.findAll('.review-section h3').map((title) => title.text())).toEqual(['Supervisor', 'Profile'])
     expect(wrapper.text()).toContain('Sam Teacher')
-    expect(wrapper.text()).toContain('Example High')
+    expect(wrapper.text()).not.toContain('Example High')
     expect(wrapper.text()).toContain('Teacher or parent')
     expect(wrapper.text()).toContain('Parent')
     expect(wrapper.find('[data-test="policies-agree"]').exists()).toBe(true)
     expect(wrapper.get('.form-footer .primary-action').text()).toBe('Submit registration')
   })
 
-  it('sends a supervisor\'s registration as a mentor\'s, and says they can sign in', async () => {
+  it.each(['teacher', 'parent'])('submits a %s supervisor registration and says they can sign in', async (relationship) => {
     const submit = vi.fn<RegistrationGateway['submit']>(async () => ({
       ok: true,
       receipt: {
@@ -1374,7 +1384,7 @@ describe('canonical registration intake', () => {
         lastName: 'Teacher',
         email: 'teacher@example.com',
         school: 'Example High',
-        relationship: 'teacher',
+        relationship,
         country: 'New Zealand',
       })
       setup.currentStep = setup.maxReachedStep = 2
@@ -1389,8 +1399,8 @@ describe('canonical registration intake', () => {
             firstName: 'Sam',
             lastName: 'Teacher',
             email: 'teacher@example.com',
-            school: 'Example High',
-            relationship: 'teacher',
+            school: relationship === 'teacher' ? 'Example High' : '',
+            relationship,
             country: 'New Zealand',
             state: '',
           },

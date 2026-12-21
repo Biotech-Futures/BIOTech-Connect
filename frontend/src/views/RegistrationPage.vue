@@ -1211,20 +1211,22 @@
 
               <div v-else-if="currentStep === 1" class="field-grid">
                 <RegistrationTextField
-                  id="supervisor-school"
-                  v-model="forms.supervisor.school"
-                  label="School"
-                  autocomplete="organization"
-                  :error="errors['supervisor.school']"
-                  required
-                />
-                <RegistrationTextField
                   id="supervisor-relationship"
                   v-model="forms.supervisor.relationship"
                   label="Teacher or parent"
                   :options="SUPERVISOR_RELATIONSHIP_OPTIONS"
                   :error="errors['supervisor.relationship']"
                   required
+                />
+                <RegistrationTextField
+                  id="supervisor-school"
+                  v-model="forms.supervisor.school"
+                  :class="{ 'supervisor-school--hidden': forms.supervisor.relationship !== 'teacher' }"
+                  label="School"
+                  autocomplete="organization"
+                  :error="errors['supervisor.school']"
+                  :disabled="forms.supervisor.relationship !== 'teacher'"
+                  :required="forms.supervisor.relationship === 'teacher'"
                 />
                 <RegistrationTextField
                   id="supervisor-country"
@@ -1782,7 +1784,7 @@ const journeyOptions: JourneyOption[] = [
     value: 'supervisor',
     role: 'Supervisor',
     title: 'Register as a supervisor',
-    description: 'Share your contact details and school, and review information. Supervisors can be teachers or parents.',
+    description: 'Supervisors can be teachers or parents. Share your contact details and tell us how you supervise students.',
     steps: [
       {
         label: 'Contact',
@@ -1790,9 +1792,9 @@ const journeyOptions: JourneyOption[] = [
         description: 'Tell BIOTech how to identify and contact you.',
       },
       {
-        label: 'School & profile',
-        title: 'Your school and profile',
-        description: 'The school your students attend.',
+        label: 'Profile',
+        title: 'Your supervisor profile',
+        description: 'Tell us whether you supervise students as a teacher or a parent.',
       },
       {
         label: 'Review',
@@ -2855,9 +2857,8 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
           ],
         },
         {
-          title: 'School',
+          title: 'Profile',
           items: [
-            { label: 'School', value: forms.supervisor.school },
             {
               label: 'Teacher or parent',
               value:
@@ -2865,6 +2866,9 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
                   (option) => option.value === forms.supervisor.relationship,
                 )?.label ?? '',
             },
+            ...(forms.supervisor.relationship === 'teacher'
+              ? [{ label: 'School', value: forms.supervisor.school }]
+              : []),
             { label: 'Country', value: forms.supervisor.country },
             { label: stateLabel(), value: forms.supervisor.state },
           ],
@@ -3032,8 +3036,9 @@ const validateCurrentStep = () => {
       validateEmail('supervisor.email', forms.supervisor.email, 'Email')
     }
     if (step === 1) {
-      requireValue('supervisor.school', forms.supervisor.school, 'Enter your school.')
       requireValue('supervisor.relationship', forms.supervisor.relationship, 'Choose teacher or parent.')
+      if (forms.supervisor.relationship === 'teacher')
+        requireValue('supervisor.school', forms.supervisor.school, 'Enter your school.')
       requireValue('supervisor.country', forms.supervisor.country, 'Enter your country.')
       if (isAustralia(forms.supervisor.country))
         requireValue('supervisor.state', forms.supervisor.state, 'Enter your state.')
@@ -4432,6 +4437,10 @@ form,
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
+}
+
+.supervisor-school--hidden {
+  visibility: hidden;
 }
 
 .step-stack {
