@@ -38,12 +38,20 @@ Identity-only teammates retain blank school/year and null geography until the
 existing protected profile workflow completes them; no placeholder details are
 invented. All new accounts remain pending, with no usable password or consent.
 Groups use main's auto-naming, student memberships, shared interests and
-supervisor-membership synchronization. Group interests are not copied into
-members' personal interests. Supervisor registrations retain main's detail lock.
+supervisor-membership synchronization. The server doesn't copy group interests into
+members' personal interests; Register a student group's page asks for them once and
+sends them as the group's and as every student's own. Supervisor registrations
+retain main's detail lock.
 A student group (`student_team`) has no shared interests of its own: its form asks
 for them once, under the supervisor, and sends them as every member's own. A
 student joining by a code isn't asked: the server gives them the group's
 (`group_interests`: those of the student who made it).
+
+Register one student can put the student straight into one of their supervisor's
+groups, instead of ticking their own interests: `group: {"groupId": 12}` on
+`supervisor_individual`, from `GET /api/v1/registration/groups/` (an admin gives the
+supervisor they chose, `?supervisor=<email>`). A full group, or one that isn't the
+supervisor's, is refused. They get the group's interests when it has any.
 
 A student group's code is held while its creator registers until the challenge
 starts (Management > Challenge Start), or registration ends if that's later, and
@@ -128,9 +136,9 @@ details, pronouns, grouping preference and personal interests are retained per s
 
 ### Pronouns, gender and a photo
 
-Asked only of whoever is registering themselves: a student (a group's creator,
-not its other members), a mentor or a supervisor. No one answers for a student
-they register.
+Asked of whoever is registering themselves: a student (a group's creator, not
+its other members), a mentor or a supervisor. A supervisor or an admin
+registering students is asked each one's gender too, but can leave it blank.
 
 - **`pronouns`** is optional: `She/her`, `He/him`, `They/them`, or `Other` with
   `pronounsOther`, which is what's saved then. A returning person keeps the
@@ -139,10 +147,12 @@ they register.
   `Man or male`, `Woman or female`, `Non-binary`, `Prefer not to answer`, or
   `I use a different term (please specify)` with `genderOther`, which is what's
   saved then. The question, its note and these are the Australian Bureau of
-  Statistics' standard question's, word for word. Sent
-  for anyone else it's dropped; they give it with their first password, where
-  the page offers pronouns and a photo too (`needsGender`, and `needs_gender` on
-  `/users/me/`). Only admins see it: on
+  Statistics' standard question's, word for word (its "they" wording for a
+  student someone else registers). A teammate's is dropped. Anyone registered by
+  someone else is asked with their first password, where the page offers
+  pronouns and a photo too (`needsGender`, and `needs_gender` on `/users/me/`):
+  one their supervisor or an admin gave is filled in, to keep or correct
+  (`gender`, `gender_given`). Only admins see it: on
   Admin > Users, and as a column and a filter in Admin > Views.
 - **`profilePhoto`** is optional: `{name, type, size}` of the attached file.
 

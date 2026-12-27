@@ -35,8 +35,10 @@ interface User {
   pg_email?: string | null
   /** When they agreed to the BIOTech Futures policies; null until they have. */
   policies_agreed_at?: string | null
-  /** Their gender isn't on file: asked with a first password. Never the answer. */
+  /** Their gender's asked for with a first password. */
   needs_gender?: boolean
+  /** What who registered them gave for it, only while it's asked for. */
+  gender_given?: string
   year_lvl?: string | null
   school_name?: string | null
   join_perm?: boolean | null

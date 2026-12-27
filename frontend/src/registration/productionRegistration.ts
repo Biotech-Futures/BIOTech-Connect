@@ -109,6 +109,7 @@ export const registrationFormPath = (request: RegistrationRequest, path: string)
   }
   if (path === 'group.interests') return `${journeyPrefix[request.journey]}.interests`
   if (path === 'group.joinCode') return 'studentTeam.joinCode'
+  if (path === 'group.groupId') return 'supervisorIndividual.groupId'
   // A supervisor registering themselves: their own fields, as a mentor's are.
   if (request.journey === 'supervisor') return path
   if (path.startsWith('supervisor.')) {
@@ -237,7 +238,10 @@ export const buildProductionRegistrationRequest = (
           { group: { ...codeToken } }
         : request.journey === 'supervisor_group'
           ? { group: { interests: request.payload.interests } }
-          : {}
+          : // Register one student: into the group chosen, if one was.
+            request.journey === 'supervisor_individual' && request.payload.groupId
+            ? { group: { groupId: Number(request.payload.groupId) } }
+            : {}
   const agreed = request.journey.startsWith('supervisor_') ? {} : { policiesAgreed: true }
   return { journey: request.journey, payload: { students, source, ...supervisor, ...group }, ...agreed }
 }

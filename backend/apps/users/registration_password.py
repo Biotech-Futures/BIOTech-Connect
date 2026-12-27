@@ -7,12 +7,13 @@ teammate, their supervisor or an admin) is emailed a link with one instead
 (``emailed_password_url``), in their registration email.
 
 - ``GET /api/v1/registration/password/?token=``: whether the page asks for
-  their parent or guardian too, ``{needsGuardian, guardian, needsPolicies, needsGender}``
+  their parent or guardian too, ``{needsGuardian, guardian, needsPolicies, needsGender, gender}``
   (``guardian``: what's on file). A student registered without all their
   guardian's details gives them with their password, as at first sign-in;
   and someone registered by others agrees to the policies
   (``needs_policies``) and gives their gender (``gender.needs_gender``), with
-  their pronouns if they like. The page adds a photo once they're signed in.
+  their pronouns if they like (``gender``: what who registered them gave).
+  The page adds a photo once they're signed in.
 - ``POST /api/v1/registration/password/`` ``{token, password, guardian?,
   policiesAgreed?, gender?, genderOther?, pronouns?, pronounsOther?}``: checks the policies are agreed
   to and their gender's given when asked, saves the
@@ -175,7 +176,7 @@ class RegistrationPasswordView(APIView):
         guardian = _guardian_on_file(user)
         return Response({
             "needsGuardian": guardian is not None, "guardian": guardian, "needsPolicies": needs_policies(user),
-            "needsGender": needs_gender(user),
+            "needsGender": needs_gender(user), "gender": user.gender,
         })
 
     def post(self, request):

@@ -229,7 +229,7 @@ import {
 } from '@/registration/registrationPassword'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorFromUnknown, logApiError } from '@/utils/apiError'
-import { genderErrors } from '@/utils/gender'
+import { genderDraft, genderErrors } from '@/utils/gender'
 import { landingPath } from '@/utils/landing'
 import { takeReturnTo } from '@/utils/postLoginRedirect'
 import { isProfilePhoto, PROFILE_PHOTO_PROBLEM, saveOwnPhoto } from '@/utils/profilePhoto'
@@ -314,17 +314,21 @@ const policiesAgreed = ref(false)
 const policiesError = ref('')
 const POLICIES_NEEDED = 'Agree to the BIOTech Futures policies to continue.'
 
-// Their gender, pronouns and photo, likewise: the form doesn't ask for someone
+// Their gender, pronouns and photo, likewise: the form doesn't need someone
 // else's. The server says who (needs_gender). Only gender is needed.
 const needsGender = computed(() =>
   props.registration ? linkNeedsGender.value : auth.user?.needs_gender === true,
 )
+// One their supervisor or an admin gave is filled in, to keep or correct.
+function givenGender(gender: string | undefined) {
+  const { choice, other } = genderDraft(gender)
+  return { gender: choice ?? '', genderOther: other }
+}
 const onFile = pronounDraft(auth.user?.pronouns)
 const aboutYou = reactive<AboutYouAnswers>({
   pronouns: onFile.choice ?? '',
   pronounsOther: onFile.other,
-  gender: '',
-  genderOther: '',
+  ...givenGender(auth.user?.gender_given),
 })
 // What's wrong with them, by box (RegistrationProfileExtras names them so).
 const aboutProblems = ref<Record<string, string>>({})
@@ -531,6 +535,7 @@ async function checkLink() {
     linkNeedsGuardian.value = check.needsGuardian
     linkNeedsPolicies.value = check.needsPolicies
     linkNeedsGender.value = check.needsGender
+    Object.assign(aboutYou, givenGender(check.gender))
     if (check.guardian) Object.assign(guardian, check.guardian)
     return true
   } catch (error) {

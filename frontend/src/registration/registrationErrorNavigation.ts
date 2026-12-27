@@ -21,10 +21,10 @@ const fieldStepPatterns: Record<RegistrationIntakeJourney, Array<[RegExp, number
     [/^studentTeam\.creator\.(guardian|guardianDeferred)(\.|$)/, 1],
     [/^studentTeam\.(teammates|size|joinCode)(\.|$)/, 2],
   ],
-  supervisor_individual: [[/^supervisorIndividual\.(student|extraStudents)(\.|$)/, 0]],
+  supervisor_individual: [[/^supervisorIndividual\.(student|groupId)(\.|$)/, 0]],
   supervisor_group: [
-    [/^supervisorGroup\.(students|size)(\.|$)/, 0],
-    [/^supervisorGroup\.interests(\.|$)/, 1],
+    [/^supervisorGroup\.interests(\.|$)/, 0],
+    [/^supervisorGroup\.(students|size)(\.|$)/, 1],
   ],
   supervisor_csv: [
     [/^supervisorCsv\.(file|fileName)$/, 0],

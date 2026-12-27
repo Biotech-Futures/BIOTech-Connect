@@ -131,6 +131,17 @@ describe('production registration normalization', () => {
     expect(joining.payload).toHaveProperty('students.0.interests', [])
   })
 
+  it('sends the group a student is assigned to, by its id, only when one is', () => {
+    const forms = createRegistrationForms()
+    const request = () => buildProductionRegistrationRequest(buildRegistrationRequest('supervisor_individual', forms))
+    expect(request().payload).not.toHaveProperty('group')
+    forms.supervisorIndividual.groupId = '12'
+    expect(request().payload).toHaveProperty('group', { groupId: 12 })
+    expect(registrationFormPath(buildRegistrationRequest('supervisor_individual', forms), 'group.groupId')).toBe(
+      'supervisorIndividual.groupId',
+    )
+  })
+
   it('retains only included CSV records, original row numbers and manually chosen group interests', () => {
     const forms = createRegistrationForms()
     forms.supervisorCsv.rows = parseRegistrationCsv(studentCsv()).rows

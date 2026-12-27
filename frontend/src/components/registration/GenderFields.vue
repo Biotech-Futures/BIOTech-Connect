@@ -7,20 +7,26 @@
     <RegistrationTextField
       :id="`${id}-gender`"
       v-model="gender"
-      :label="GENDER_QUESTION"
+      :label="theirs ? THEIR_GENDER_QUESTION : GENDER_QUESTION"
       :description="GENDER_NOTE"
-      :options="GENDER_SELECT_OPTIONS"
+      :options="theirs ? THEIR_GENDER_SELECT_OPTIONS : GENDER_SELECT_OPTIONS"
       placeholder="Please select one"
-      hint="Used to report on who takes part. Only admins can see it."
+      :hint="
+        theirs
+          ? 'Leave this blank if you don\'t know. The student can answer or correct it when they set their password.'
+          : 'Used to report on who takes part. Only admins can see it.'
+      "
       :error="errors.gender"
-      required
+      :required="!theirs"
+      :optional="theirs"
+      :clearable="theirs"
       wide
     />
     <RegistrationTextField
       v-if="gender === GENDER_OTHER"
       :id="`${id}-genderOther`"
       v-model="genderOther"
-      label="The term you use"
+      :label="theirs ? 'The term they use' : 'The term you use'"
       :max-length="100"
       :error="errors.genderOther"
       required
@@ -31,11 +37,21 @@
 
 <script setup lang="ts">
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
-import { GENDER_NOTE, GENDER_OTHER, GENDER_QUESTION, GENDER_SELECT_OPTIONS, type GenderAnswer } from '@/utils/gender'
+import {
+  GENDER_NOTE,
+  GENDER_OTHER,
+  GENDER_QUESTION,
+  GENDER_SELECT_OPTIONS,
+  THEIR_GENDER_QUESTION,
+  THEIR_GENDER_SELECT_OPTIONS,
+  type GenderAnswer,
+} from '@/utils/gender'
 
 defineProps<{
   id: string
   errors: Partial<Record<keyof GenderAnswer, string>>
+  /** A student's, asked of who registers them: optional. */
+  theirs?: boolean
 }>()
 const gender = defineModel<string>('gender', { required: true })
 const genderOther = defineModel<string>('genderOther', { required: true })

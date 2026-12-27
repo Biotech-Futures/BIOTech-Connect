@@ -258,6 +258,26 @@ describe('from a registration email', () => {
     expect(router.replace).toHaveBeenCalledWith('/profile')
   })
 
+  it('fills in the gender their supervisor gave, to keep or correct', async () => {
+    const send = vi.fn(async (url: string, init?: RequestInit) => {
+      if (!String(url).includes('/registration/password/')) return json({ id: 7, must_change_password: false })
+      return init?.method === 'POST'
+        ? json({ signedIn: true, csrfToken: 'rotated' })
+        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsGender: true, gender: 'Agender' })
+    })
+    vi.stubGlobal('fetch', send)
+    const wrapper = opened()
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('#set-password-genderOther').element.value).toBe('Agender')
+    await choosePassword(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const post = calls(send).find((call) => call.method === 'POST')
+    expect(post!.body).toMatchObject({
+      gender: 'I use a different term (please specify)', genderOther: 'Agender',
+    })
+  })
+
   it.each([
     ['opens their profile once their photo is saved too', 200],
     ["says when only their photo couldn't be saved", 500],

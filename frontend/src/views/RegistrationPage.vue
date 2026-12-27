@@ -635,66 +635,84 @@
             </template>
 
             <template v-else-if="journey === 'supervisor_individual'">
-              <!-- With students added (Add student), each in turn, all in one group. -->
               <div v-if="currentStep === 0" class="step-stack">
-                <!-- Headed Student 1 once students are added, or under an
-                     admin's Supervisor (its line between them). -->
-                <div
-                  :class="{
-                    'student-entry student-entry--first':
-                      forms.supervisorIndividual.extraStudents.length || adminChoosesSupervisor,
-                  }"
-                >
-                  <div
-                    v-if="forms.supervisorIndividual.extraStudents.length || adminChoosesSupervisor"
-                    class="student-entry__heading"
-                  >
-                    <h3>Student 1</h3>
+                <!-- Headed under an admin's Supervisor (its line between them). -->
+                <div :class="{ 'student-entry student-entry--first': adminChoosesSupervisor }">
+                  <div v-if="adminChoosesSupervisor" class="student-entry__heading">
+                    <h3>Student</h3>
                   </div>
                   <RegistrationStudentEditor
                     v-model:student="forms.supervisorIndividual.student"
                     prefix="supervisorIndividual.student"
                     section="full"
+                    ask-gender
+                    :show-interests="false"
                     :errors="errors"
-                    :school-suggestions="supervisedSchoolsBesides(forms.supervisorIndividual.student, supervisorIndividualStudents)"
-                    :region-suggestions="supervisedStatesBesides(forms.supervisorIndividual.student, supervisorIndividualStudents)"
+                    :school-suggestions="supervisedSchoolsBesides(forms.supervisorIndividual.student, [])"
+                    :region-suggestions="supervisedStatesBesides(forms.supervisorIndividual.student, [])"
                     allow-guardian-defer
                     :email-state="emailChecks.stateOf"
                     @box-left="checkStudentBox('supervisorIndividual.student', forms.supervisorIndividual.student, $event)"
                   />
                 </div>
-                <div
-                  v-for="(student, index) in forms.supervisorIndividual.extraStudents"
-                  :key="`extra-student-${index}`"
-                  class="student-entry"
-                >
-                  <div class="student-entry__heading">
-                    <h3>Student {{ index + 2 }}</h3>
-                    <button
-                      type="button"
-                      class="btn btn-outline-danger btn-sm"
-                      @click="removeExtraStudent(index)"
-                    >
-                      <i class="fas fa-trash-can" aria-hidden="true"></i> Remove
-                    </button>
-                  </div>
-                  <RegistrationStudentEditor
-                    v-model:student="forms.supervisorIndividual.extraStudents[index]"
-                    :prefix="`supervisorIndividual.extraStudents.${index}`"
-                    section="full"
-                    :errors="errors"
-                    :school-suggestions="supervisedSchoolsBesides(forms.supervisorIndividual.extraStudents[index], supervisorIndividualStudents)"
-                    :region-suggestions="supervisedStatesBesides(forms.supervisorIndividual.extraStudents[index], supervisorIndividualStudents)"
-                    allow-guardian-defer
-                    :email-state="emailChecks.stateOf"
-                    @box-left="checkStudentBox(`supervisorIndividual.extraStudents.${index}`, forms.supervisorIndividual.extraStudents[index], $event)"
+                <!-- After their guardian's contact, under a line of its own. -->
+                <div class="student-interests">
+                  <!-- Put in a group, they get its areas: shown, not to change. -->
+                  <RegistrationInterestSelector
+                    v-if="assignedGroup?.interests.length"
+                    id="supervisorIndividual-group-interests"
+                    :model-value="assignedGroup.interests"
+                    label="Area(s) of Interest"
+                    :description="`From ${assignedGroup.name}. A student in a group has its areas.`"
+                    :show-required="false"
+                    disabled
+                  />
+                  <RegistrationInterestSelector
+                    v-else
+                    id="supervisorIndividual-student-interests"
+                    v-model="forms.supervisorIndividual.student.interests"
+                    label="Area(s) of Interest"
+                    :show-required="false"
+                    :error="errors['supervisorIndividual.student.interests']"
                   />
                 </div>
+                <div class="or-divider" role="separator">or</div>
+                <!-- One of the supervisor's groups, if it has room. -->
+                <RegistrationTextField
+                  id="supervisorIndividual-groupId"
+                  v-model="forms.supervisorIndividual.groupId"
+                  label="Assign to Group"
+                  optional
+                  clearable
+                  :options="assignableGroups"
+                  :placeholder="assignPlaceholder"
+                  :disabled="!assignableGroups.length"
+                  hint="Groups with 5 students are full and can't be chosen."
+                  :error="errors['supervisorIndividual.groupId']"
+                />
               </div>
             </template>
 
             <template v-else-if="journey === 'supervisor_group'">
+              <!-- The group's interests, before its students. -->
               <div v-if="currentStep === 0" class="step-stack">
+                <div class="section-divider section-divider--first">
+                  <h3>
+                    Group's Area(s) of Interest
+                    <span class="required-mark" aria-hidden="true">*</span>
+                  </h3>
+                  <p>Choose the areas of interest for this group. These apply to every student in it.</p>
+                </div>
+                <RegistrationInterestSelector
+                  id="supervisor-group-interests"
+                  v-model="forms.supervisorGroup.interests"
+                  label="Group's Area(s) of Interest"
+                  hide-label
+                  :error="errors['supervisorGroup.interests']"
+                />
+              </div>
+
+              <div v-else-if="currentStep === 1" class="step-stack">
                 <!-- Add student is in the footer, beside Continue. -->
                 <div class="section-divider section-divider--first">
                   <h3>Students</h3>
@@ -725,6 +743,8 @@
                     v-model:student="forms.supervisorGroup.students[index]"
                     :prefix="`supervisorGroup.students.${index}`"
                     section="full"
+                    ask-gender
+                    :show-interests="false"
                     :errors="errors"
                     :school-suggestions="supervisedSchoolsBesides(forms.supervisorGroup.students[index], forms.supervisorGroup.students)"
                     :region-suggestions="supervisedStatesBesides(forms.supervisorGroup.students[index], forms.supervisorGroup.students)"
@@ -733,21 +753,6 @@
                     @box-left="checkStudentBox(`supervisorGroup.students.${index}`, forms.supervisorGroup.students[index], $event)"
                   />
                 </div>
-              </div>
-
-              <!-- After the students: those all of them chose ticked when it
-                   first opens, and every area by how many of them chose it. -->
-              <div v-else-if="currentStep === 1" class="step-stack">
-                <RegistrationInterestSelector
-                  id="supervisor-group-interests"
-                  v-model="forms.supervisorGroup.interests"
-                  label="Mutual Area(s) of Interest"
-                  description="Those all the students chose are ticked. Every area is listed by how many of them chose it."
-                  :options="groupInterestOrder"
-                  :counts="groupInterestCounts"
-                  :total="forms.supervisorGroup.students.length"
-                  :error="errors['supervisorGroup.interests']"
-                />
               </div>
             </template>
 
@@ -1474,28 +1479,12 @@
           <!-- On the right; the steps above go back, and Back to the
                options. A group's students are added here. -->
           <footer class="form-footer">
-            <!-- Before Add student: on Register one student, and on Register a
-                 student group's Students step. -->
-            <p
-              v-if="
-                (journey === 'supervisor_individual' && currentStep === 0) ||
-                (journey === 'supervisor_group' && currentStep === 0)
-              "
-              class="form-footer-note"
-            >
+            <!-- Before Add student: on Register a student group's Students step. -->
+            <p v-if="journey === 'supervisor_group' && currentStep === 1" class="form-footer-note">
               Adding a student will put them in the same group
             </p>
             <button
-              v-if="journey === 'supervisor_individual' && currentStep === 0"
-              type="button"
-              class="secondary-action"
-              :disabled="isSubmitting || forms.supervisorIndividual.extraStudents.length >= 4"
-              @click="addExtraStudent"
-            >
-              Add student
-            </button>
-            <button
-              v-if="journey === 'supervisor_group' && currentStep === 0"
+              v-if="journey === 'supervisor_group' && currentStep === 1"
               type="button"
               class="secondary-action"
               :disabled="isSubmitting || forms.supervisorGroup.students.length >= 5"
@@ -1545,6 +1534,8 @@ import AppDataTable, { type DataTableColumn } from '@/components/AppDataTable.vu
 import RegistrationCsvRowEditor from '@/components/registration/RegistrationCsvRowEditor.vue'
 import SupervisorSearchField from '@/components/registration/SupervisorSearchField.vue'
 import MentorCapacityPills from '@/components/MentorCapacityPills.vue'
+import type { AppSelectOption } from '@/components/AppSelect.vue'
+import { fetchRegistrationGroups, GROUP_MAX_STUDENTS, type RegistrationGroup } from '@/registration/registrationGroups'
 import { fetchRegistrationSupervisors, type RegistrationSupervisor } from '@/utils/managementAPI'
 import RegistrationStudentEditor from '@/components/registration/RegistrationStudentEditor.vue'
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
@@ -1594,7 +1585,6 @@ import {
   CSV_HEADERS,
   CSV_HEADER_LABELS,
   createStudent,
-  INTEREST_CATEGORIES,
   createPendingPeer,
   countWords,
   findCrossRoleEmailConflicts,
@@ -1780,8 +1770,7 @@ const journeyOptions: JourneyOption[] = [
     title: 'Register one student',
     description: 'Add one student and review their registration details.',
     // Registered straight from the one step: no Review, and no confirmation
-    // page (see registeredNote). With students added, Review and the
-    // confirmation page as a group's (see steps).
+    // page (see registeredNote).
     steps: [
       {
         label: 'Student',
@@ -1797,14 +1786,14 @@ const journeyOptions: JourneyOption[] = [
     description: 'Create a pre-formed group with 2-5 complete student entries.',
     steps: [
       {
-        label: 'Students',
-        title: 'Add 2–5 students',
-        description: 'Each student later completes their own action and guardian journey.',
-      },
-      {
         label: 'Group',
         title: 'Describe the group',
         description: 'Choose the areas of interest for the group.',
+      },
+      {
+        label: 'Students',
+        title: 'Add 2–5 students',
+        description: 'Each student later completes their own action and guardian journey.',
       },
       {
         label: 'Review',
@@ -1978,6 +1967,60 @@ const chosenSupervisor = computed(() => {
   const email = forms.adminSupervisorEmail.trim().toLowerCase()
   return email ? registrationSupervisors.value.find((item) => item.email.toLowerCase() === email) : undefined
 })
+// Register one student's Assign to Group: the supervisor's own groups, or
+// those of the supervisor an admin chose. Full ones are listed, but can't be
+// chosen; the server checks again as the student's saved.
+const registrationGroups = ref<RegistrationGroup[]>([])
+const groupsState = ref<'loading' | 'loaded' | 'failed'>('loaded')
+const assignFor = computed(() => {
+  if (journey.value !== 'supervisor_individual') return null
+  if (!adminChoosesSupervisor.value) return 'own'
+  // Typed in full, a supervisor the suggestions leave out counts too.
+  const typed = forms.adminSupervisorEmail.trim()
+  return chosenSupervisor.value?.email ?? (isValidRegistrationEmail(typed) ? typed : '')
+})
+let groupsAsked = 0
+const loadRegistrationGroups = async () => {
+  const whose = assignFor.value
+  const asked = ++groupsAsked
+  registrationGroups.value = []
+  groupsState.value = 'loaded'
+  if (!whose) {
+    forms.supervisorIndividual.groupId = ''
+    return
+  }
+  groupsState.value = 'loading'
+  let groups: RegistrationGroup[] = []
+  let state: 'loaded' | 'failed' = 'loaded'
+  try {
+    groups = await fetchRegistrationGroups(whose === 'own' ? '' : whose)
+  } catch {
+    state = 'failed'
+  }
+  // Another supervisor chosen meanwhile: theirs, not these.
+  if (asked !== groupsAsked) return
+  registrationGroups.value = groups
+  groupsState.value = state
+  // One that's filled up, or is another supervisor's, isn't theirs to choose.
+  if (!assignedGroup.value || assignedGroup.value.full) forms.supervisorIndividual.groupId = ''
+}
+const assignableGroups = computed<AppSelectOption[]>(() =>
+  registrationGroups.value.map((group) => ({
+    value: String(group.id),
+    label: group.name,
+    detail: group.full ? 'Full' : `${group.students} of ${GROUP_MAX_STUDENTS} students`,
+    disabled: group.full,
+  })),
+)
+const assignedGroup = computed(() =>
+  registrationGroups.value.find((group) => String(group.id) === forms.supervisorIndividual.groupId),
+)
+const assignPlaceholder = computed(() => {
+  if (assignFor.value === '') return 'Choose a supervisor first'
+  if (groupsState.value === 'loading') return 'Loading groups…'
+  if (groupsState.value === 'failed') return "The groups couldn't be loaded"
+  return registrationGroups.value.length ? 'Select a group' : 'No groups yet'
+})
 // Management > Registration: closed by the year's dates, the public
 // can't register themselves (a late link still can), nor supervisors register
 // their students, unless let register after them.
@@ -2112,10 +2155,8 @@ const emailChecks = useEmailFieldChecks({
   journey: () => journey.value,
 })
 // A student's place in the registration as Submit sends it, for their
-// warnings' confirmations: a supervisor's extra students follow Student 1.
+// warnings' confirmations.
 const studentIndexOf = (prefix: string) => {
-  const extra = /^supervisorIndividual\.extraStudents\.(\d+)$/.exec(prefix)
-  if (extra) return Number(extra[1]) + 1
   if (!journey.value) return 0
   try {
     return Math.max(0, studentRequestPrefixes(buildRegistrationRequest(journey.value, forms)).indexOf(prefix))
@@ -2240,7 +2281,7 @@ const success = ref<RegistrationReceipt | null>(null)
 // was submitted, to send again with it.
 const confirming = ref<RegistrationEmailCode | null>(null)
 const confirmError = ref('')
-let submitted: { request: RegistrationRequest; options: RegistrationSubmitOptions; asGroup: boolean } | null = null
+let submitted: { request: RegistrationRequest; options: RegistrationSubmitOptions } | null = null
 // Register one student, once registered: "Registration successful: Amy Chen
 // (amy@example.com) is registered." Gone when they leave it.
 const registeredNote = ref('')
@@ -2309,40 +2350,6 @@ const supervisorSelf = computed(() => {
     state: user.state?.stateName || '',
   }
 })
-// Register a student group's Mutual Area(s) of Interest: how many of its
-// students chose each, every area by that (most first; ties as listed), and
-// those all of them chose ticked each time the step opens, beside any ticked
-// already (a saved draft's, or ticked before going back to the students).
-const groupInterestCounts = computed(() => {
-  const counts: Record<string, number> = {}
-  for (const student of forms.supervisorGroup.students) {
-    for (const interest of new Set(student.interests)) counts[interest] = (counts[interest] ?? 0) + 1
-  }
-  return counts
-})
-const groupInterestOrder = computed(() =>
-  [...INTEREST_CATEGORIES].sort(
-    (a, b) => (groupInterestCounts.value[b] ?? 0) - (groupInterestCounts.value[a] ?? 0),
-  ),
-)
-watch(
-  () => journey.value === 'supervisor_group' && currentStep.value === 1,
-  (onInterests) => {
-    if (!onInterests) return
-    const total = forms.supervisorGroup.students.length
-    const ticked = new Set(forms.supervisorGroup.interests)
-    const shared = INTEREST_CATEGORIES.filter(
-      (interest) => total > 0 && groupInterestCounts.value[interest] === total && !ticked.has(interest),
-    )
-    if (shared.length) forms.supervisorGroup.interests = [...forms.supervisorGroup.interests, ...shared]
-  },
-  { immediate: true },
-)
-
-const supervisorIndividualStudents = computed(() => [
-  forms.supervisorIndividual.student,
-  ...forms.supervisorIndividual.extraStudents,
-])
 const sameCountry = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase()
 // The supervisor's school, then the other students' in this registration.
 const supervisedSchoolsBesides = (student: StudentDetails, students: StudentDetails[]) =>
@@ -2365,7 +2372,7 @@ const startInSupervisorCountry = (student: StudentDetails) => {
 watch(
   journey,
   (current) => {
-    if (current === 'supervisor_individual') supervisorIndividualStudents.value.forEach(startInSupervisorCountry)
+    if (current === 'supervisor_individual') startInSupervisorCountry(forms.supervisorIndividual.student)
     if (current === 'supervisor_group') forms.supervisorGroup.students.forEach(startInSupervisorCountry)
   },
 )
@@ -2458,13 +2465,6 @@ const successNote = computed(() =>
       ? 'You can now sign in to register your students.'
       : 'Guardian consent is still required before full registration.',
 )
-// Register one student with students added: reviewed, then confirmed on
-// the saved registration's page, until they're removed again.
-const ADDED_STUDENTS_REVIEW = {
-  label: 'Review',
-  title: 'Review the student registration',
-  description: 'Check the record before saving.',
-}
 // A mentor in Australia: their Working with Children Check and a little
 // about them, on a step of its own before Review.
 const MENTOR_CHECKS_STEP = {
@@ -2476,9 +2476,7 @@ const steps = computed(() => {
   const own = selectedJourney.value?.steps || []
   if (journey.value === 'mentor' && isAustralia(forms.mentor.country))
     return [...own.slice(0, -1), MENTOR_CHECKS_STEP, ...own.slice(-1)]
-  return journey.value === 'supervisor_individual' && forms.supervisorIndividual.extraStudents.length
-    ? [...own, ADDED_STUDENTS_REVIEW]
-    : own
+  return own
 })
 // Fewer steps (a mentor's country no longer Australia): none past Review.
 watch(
@@ -2488,7 +2486,7 @@ watch(
     currentStep.value = Math.min(currentStep.value, Math.max(count - 1, 0))
   },
 )
-// Every journey's last step is Review, but Register one student's on its own.
+// Every journey's last step is Review, but Register one student's.
 const isReviewStepIndex = (index: number) => steps.value[index]?.label === 'Review'
 const isReviewStep = computed(() => isReviewStepIndex(currentStep.value))
 
@@ -2627,13 +2625,6 @@ const warningSubject = (warning: RegistrationWarning) => {
   if (csvRow) return `CSV row ${includedCsvRows.value[Number(csvRow[1])]?.rowNumber} - ${field}`
   const student = /^supervisorGroup\.students\.(\d+)\./.exec(warning.field)
   if (student) return `Student ${Number(student[1]) + 1} - ${field}`
-  const extra = /^supervisorIndividual\.extraStudents\.(\d+)\./.exec(warning.field)
-  if (extra) return `Student ${Number(extra[1]) + 2} - ${field}`
-  if (
-    warning.field.startsWith('supervisorIndividual.student.') &&
-    forms.supervisorIndividual.extraStudents.length
-  )
-    return `Student 1 - ${field}`
   const teammate = /^studentTeam\.teammates\.(\d+)\./.exec(warning.field)
   if (teammate) return `Member ${Number(teammate[1]) + 2} - ${field}`
   return warning.field.startsWith('studentTeam.creator.') ? `Member 1 (You) - ${field}` : field
@@ -2815,22 +2806,6 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
         { title: 'About you', items: aboutYouRows(forms.studentTeam.creator) },
       ]
     case 'supervisor_individual':
-      if (forms.supervisorIndividual.extraStudents.length) {
-        const students = [
-          forms.supervisorIndividual.student,
-          ...forms.supervisorIndividual.extraStudents,
-        ]
-        return [
-          {
-            title: 'Group members',
-            items: students.map((student, index) => ({
-              label: `Student ${index + 1}`,
-              value: memberParts(student).join(' · '),
-              parts: memberParts(student),
-            })),
-          },
-        ]
-      }
       return [
         {
           title: 'Student',
@@ -3055,6 +3030,9 @@ const validateGuardian = (student: StudentDetails, prefix: string, canDefer = tr
 const validateStudentFull = (student: StudentDetails, prefix: string) => {
   validateStudentIdentity(student, prefix)
   validateStudentProfile(student, prefix)
+  // Their gender can be left out, but not half answered.
+  if (student.gender === GENDER_OTHER && !student.genderOther.trim())
+    clientErrors[`${prefix}.genderOther`] = 'Enter the term they use.'
   validateGuardian(student, prefix)
 }
 
@@ -3115,24 +3093,19 @@ const validateCurrentStep = () => {
       })
     }
   } else if (journey.value === 'supervisor_individual') {
-    if (step === 0) {
-      validateStudentFull(forms.supervisorIndividual.student, 'supervisorIndividual.student')
-      forms.supervisorIndividual.extraStudents.forEach((student, index) =>
-        validateStudentFull(student, `supervisorIndividual.extraStudents.${index}`),
-      )
-    }
+    if (step === 0) validateStudentFull(forms.supervisorIndividual.student, 'supervisorIndividual.student')
   } else if (journey.value === 'supervisor_group') {
     if (step === 0) {
+      if (!forms.supervisorGroup.interests.length)
+        clientErrors['supervisorGroup.interests'] = 'Choose at least one group interest.'
+    }
+    if (step === 1) {
       if (forms.supervisorGroup.students.length < 2 || forms.supervisorGroup.students.length > 5) {
         clientErrors['supervisorGroup.size'] = 'A supervisor group must include 2–5 students.'
       }
       forms.supervisorGroup.students.forEach((student, index) =>
         validateStudentFull(student, `supervisorGroup.students.${index}`),
       )
-    }
-    if (step === 1) {
-      if (!forms.supervisorGroup.interests.length)
-        clientErrors['supervisorGroup.interests'] = 'Choose at least one group interest.'
     }
   } else if (journey.value === 'supervisor_csv') {
     if (step === 0 && !forms.supervisorCsv.rows.length) {
@@ -3440,43 +3413,10 @@ const addSupervisorGroupStudent = () => {
   }
 }
 
-// Register one student's Add student: another student on the same page, up
-// to 5 in all, registered together as one group (see oneStudentAsGroup).
-const addExtraStudent = () => {
-  if (forms.supervisorIndividual.extraStudents.length < 4) {
-    const student = createStudent({ deferGuardian: true })
-    startInSupervisorCountry(student)
-    forms.supervisorIndividual.extraStudents.push(student)
-  }
-}
-
-const removeExtraStudent = (index: number) => {
-  forms.supervisorIndividual.extraStudents.splice(index, 1)
-}
-
-// Register one student with students added: sent as a supervisor's group of
-// them all, its interests every area of interest they were given (a group's
-// members have none of their own).
-const oneStudentAsGroup = (): SupervisorGroupForm => {
-  const students = [forms.supervisorIndividual.student, ...forms.supervisorIndividual.extraStudents]
-  return {
-    students: students.map((student) => ({ ...student, interests: [] })),
-    interests: [...new Set(students.flatMap((student) => student.interests))],
-  }
-}
-
-// That group's server paths back to the page's: student 0 is Student 1, the
-// rest the students added.
-const fromOneStudentGroup = (path: string) => {
-  const student = /^supervisorGroup\.students\.(\d+)(.*)$/.exec(path)
-  if (student) {
-    const index = Number(student[1])
-    return index === 0
-      ? `supervisorIndividual.student${student[2]}`
-      : `supervisorIndividual.extraStudents.${index - 1}${student[2]}`
-  }
-  if (path === 'supervisorGroup.interests') return 'supervisorIndividual.student.interests'
-  return path.replace(/^supervisorGroup\./, 'supervisorIndividual.')
+// A supervisor's group, its interests (asked once) sent as every student's too.
+const groupWithInterests = (): SupervisorGroupForm => {
+  const { students, interests } = forms.supervisorGroup
+  return { interests, students: students.map((student) => ({ ...student, interests: [...interests] })) }
 }
 
 const removeSupervisorGroupStudent = (index: number) => {
@@ -3488,10 +3428,11 @@ const removeSupervisorGroupStudent = (index: number) => {
   }
   if (students.length !== 2) return
   // Down to one: a group of one is Register one student, which it becomes,
-  // that student kept, on its single page (no steps to show).
+  // that student kept, on its single page (no steps to show), with the
+  // interests already chosen for the group.
   const kept = students[index === 0 ? 1 : 0]!
+  kept.interests = [...new Set([...forms.supervisorGroup.interests, ...kept.interests])]
   forms.supervisorIndividual.student = kept
-  forms.supervisorIndividual.extraStudents = []
   forms.supervisorGroup.students = [createStudent({ deferGuardian: true }), createStudent({ deferGuardian: true })]
   forms.supervisorGroup.interests = []
   journey.value = 'supervisor_individual'
@@ -3763,15 +3704,10 @@ const submitRegistration = async () => {
   registeredNote.value = ''
   isSubmitting.value = true
   try {
-    const asGroup =
-      journey.value === 'supervisor_individual' &&
-      forms.supervisorIndividual.extraStudents.length > 0
-    const request = asGroup
-      ? buildRegistrationRequest('supervisor_group', {
-          ...forms,
-          supervisorGroup: oneStudentAsGroup(),
-        })
-      : buildRegistrationRequest(journey.value, forms)
+    const request = buildRegistrationRequest(
+      journey.value,
+      journey.value === 'supervisor_group' ? { ...forms, supervisorGroup: groupWithInterests() } : forms,
+    )
     // An admin's students' supervisor goes with it (Management > Registration).
     const supervisorEmail = adminChoosesSupervisor.value ? forms.adminSupervisorEmail.trim() : ''
     const signature = JSON.stringify({ request, overrides: warningOverrides.value, supervisorEmail })
@@ -3792,8 +3728,8 @@ const submitRegistration = async () => {
       overrides: { ...warningOverrides.value },
       supervisorEmail: supervisorEmail || undefined,
     }
-    submitted = { request, options, asGroup }
-    await finishSubmitting(await registrationGateway.submit(request, options), asGroup)
+    submitted = { request, options }
+    await finishSubmitting(await registrationGateway.submit(request, options))
   } catch (error) {
     serverError.value =
       error instanceof Error ? error.message : 'The registration service could not be reached.'
@@ -3811,7 +3747,7 @@ const sendConfirming = async (emailCode?: string) => {
   confirmError.value = ''
   isSubmitting.value = true
   try {
-    const { request, options, asGroup } = submitted
+    const { request, options } = submitted
     const result = await registrationGateway.submit(request, { ...options, ...(emailCode ? { emailCode } : {}) })
     const fields = result.ok ? [] : Object.keys(result.fieldErrors ?? {})
     if (!result.ok && !result.confirmEmail && !result.warnings?.length && fields.every((field) => field === 'emailCode')) {
@@ -3819,7 +3755,7 @@ const sendConfirming = async (emailCode?: string) => {
       confirmError.value = result.fieldErrors?.emailCode || result.message
       return
     }
-    await finishSubmitting(result, asGroup)
+    await finishSubmitting(result)
   } catch (error) {
     confirmError.value = error instanceof Error ? error.message : 'The registration service could not be reached.'
   } finally {
@@ -3839,7 +3775,7 @@ const leaveConfirming = () => {
 }
 
 // What the server answered: something to correct or confirm, or it's saved.
-const finishSubmitting = async (result: RegistrationGatewayResult, asGroup: boolean) => {
+const finishSubmitting = async (result: RegistrationGatewayResult) => {
   if (!journey.value) return
   clearServerErrors()
   if (!result.ok) {
@@ -3852,31 +3788,21 @@ const finishSubmitting = async (result: RegistrationGatewayResult, asGroup: bool
     // Something in the form after all: shown there.
     leaveConfirming()
     if (result.warnings?.length) {
-      registrationWarnings.value = asGroup
-        ? result.warnings.map((warning) => ({
-            ...warning,
-            field: fromOneStudentGroup(warning.field),
-          }))
-        : result.warnings
+      registrationWarnings.value = result.warnings
       Object.keys(warningAcknowledgements).forEach((key) => delete warningAcknowledgements[key])
       await nextTick()
       warningSummaryRef.value?.focus({ preventScroll: true })
       return
     }
-    const fieldErrors = asGroup
-      ? Object.fromEntries(
-          Object.entries(result.fieldErrors || {}).map(([path, message]) => [
-            fromOneStudentGroup(path),
-            message,
-          ]),
-        )
-      : result.fieldErrors || {}
+    const fieldErrors = result.fieldErrors || {}
     Object.assign(serverFieldErrors, fieldErrors)
     serverError.value = result.message
     // Their own email refused only now (its check couldn't be done, or the
     // account is newer): checked again, for whether they can sign in instead.
     const selfBox = selfBoxes[journey.value]?.()
     if (selfBox && fieldErrors[selfBox.field]) void emailChecks.recheck(selfBox)
+    // The group filled up meanwhile: its place in the list says so.
+    if (fieldErrors['supervisorIndividual.groupId']) void loadRegistrationGroups()
     const errorStep = earliestRegistrationErrorStep(journey.value, Object.keys(fieldErrors))
     if (errorStep !== null) currentStep.value = Math.min(errorStep, steps.value.length - 1)
     if (journey.value === 'supervisor_csv') {
@@ -3890,12 +3816,15 @@ const finishSubmitting = async (result: RegistrationGatewayResult, asGroup: bool
     await focusErrors()
     return
   }
-  if (journey.value === 'supervisor_individual' && !asGroup) {
-    // On its own: straight back to an empty form, saying who was registered.
+  if (journey.value === 'supervisor_individual') {
+    // Straight back to an empty form, saying who was registered.
     const { student } = forms.supervisorIndividual
     const who = `${studentName(student)} (${student.email.trim()})`
+    const where = assignedGroup.value ? ` in ${assignedGroup.value.name}` : ''
     startAnotherRegistration()
-    registeredNote.value = `Registration successful: ${who} is registered.`
+    registeredNote.value = `Registration successful: ${who} is registered${where}.`
+    // One more student in that group: it may be full now.
+    void loadRegistrationGroups()
     return
   }
   // Someone registering themselves sets their password next, instead of
@@ -3961,6 +3890,8 @@ const ANOTHER_LABELS: Partial<Record<RegistrationJourney, string>> = {
 const anotherLabel = computed(() => (journey.value && ANOTHER_LABELS[journey.value]) || 'Register Another')
 
 watch(invitationToken, resetRegistration)
+// The groups to choose from, once the form's open or its supervisor's chosen.
+watch(assignFor, () => void loadRegistrationGroups())
 
 // A restored registration: its steps open as far as they were reached, or
 // as far as what's filled in reaches.
@@ -4810,7 +4741,8 @@ form,
   font-size: 0.86rem;
 }
 
-.section-divider {
+.section-divider,
+.student-interests {
   padding-top: 28px;
   border-top: 1px solid var(--registration-line);
 }
@@ -4906,8 +4838,8 @@ form,
   border-top: 1px solid var(--registration-line);
 }
 
-/* Register one student's Student 1, headed once students are added, and a
-   student group's Member 1, right under Group members: no line above. */
+/* Register one student's, headed for an admin, and a student group's
+   Member 1, right under Group members: no line above. */
 .student-entry--first {
   padding-top: 0;
   border-top: 0;
@@ -5399,7 +5331,7 @@ dd {
 }
 
 /* On the right: Continue or Submit, with Add student before it on a
-   group's Students step and on Register one student, with a note before it. */
+   group's Students step, with a note before it. */
 .form-footer {
   margin-top: 46px;
   display: flex;

@@ -3,6 +3,8 @@ of everyone else with their first password, and kept to admins. Pronouns,
 beside it on the form, stay optional."""
 import uuid
 from datetime import timedelta
+from unittest.mock import patch
+from urllib.parse import parse_qs
 
 from django.test import TestCase
 from django.utils import timezone
@@ -13,9 +15,10 @@ from apps.admin.services.views import build_view_queryset
 from apps.resources.models import RoleAssignmentHistory, Roles
 from apps.users.gender import GENDER_OTHER, needs_gender
 from apps.users.models import User
+from apps.users.registration_password import emailed_password_url
 from tests.apps.users.test_registration_latelink import INTAKE, RegistrationSetup, request_body
 from tests.apps.users.test_registration_mentor import mentor_body
-from tests.apps.users.test_registration_multi_student import batch
+from tests.apps.users.test_registration_multi_student import MultiStudentSetup, batch
 from tests.apps.users.test_registration_supervisor import supervisor_body
 from tests.apps.users.test_returning import _last_years_student
 
@@ -90,6 +93,69 @@ class RegisteringThemselvesTests(GenderSetup, TestCase):
 
         user.refresh_from_db()
         self.assertEqual(user.gender, "Woman or female")
+
+
+class RegisteredByTheirSupervisorTests(MultiStudentSetup, TestCase):
+    """Their supervisor may answer, and the student keeps or corrects it."""
+
+    def register(self, journey="supervisor_individual", **answer):
+        body = batch(journey)
+        for student in body["payload"]["students"]:
+            student.update({"gender": "", "genderOther": "", **answer})
+        with patch("apps.users.registration_emails.send_system_email"):
+            return self.post_batch(body)
+
+    def students(self):
+        return list(User.objects.filter(email__startswith="learner").order_by("pk"))
+
+    def test_it_can_be_left_out_or_given_for_each_student(self):
+        self.assertEqual(self.register().status_code, 201)
+        [student] = self.students()
+        self.assertEqual(student.gender, "")
+        self.assertTrue(needs_gender(student))
+
+    def test_given_for_a_group(self):
+        self.assertEqual(self.register("supervisor_group", gender="Woman or female").status_code, 201)
+        self.assertEqual([student.gender for student in self.students()], ["Woman or female"] * 2)
+
+    def test_not_half_answered_nor_made_up(self):
+        for answer, field, message in (
+            ({"gender": GENDER_OTHER}, "genderOther", "Enter the term they use."),
+            ({"gender": "Girl"}, "gender", "Choose an answer."),
+        ):
+            with self.subTest(answer=answer):
+                refused = self.register(**answer)
+                self.assertEqual(refused.status_code, 400)
+                self.assertEqual(refused.data["fields"], {f"students.0.{field}": [message]})
+
+    def test_the_student_is_still_asked_with_it_filled_in(self):
+        self.assertEqual(self.register(gender=GENDER_OTHER, genderOther="Agender").status_code, 201)
+        [student] = self.students()
+        token = parse_qs(emailed_password_url(student).split("?", 1)[1])["token"][0]
+        url = "/api/v1/registration/password/"
+        asked = self.client.get(url, {"token": token}).data
+        self.assertEqual((asked["needsGender"], asked["gender"]), (True, "Agender"))
+        # Signed in with an emailed code instead: the same.
+        client = APIClient()
+        client.force_login(student)
+        me = client.get("/api/v1/users/me/").data
+        self.assertEqual((me["needs_gender"], me["gender_given"]), (True, "Agender"))
+
+        # Theirs to correct.
+        done = client.post("/api/v1/set-password/", {
+            "password": "a-good-password", "policiesAgreed": True, "gender": "Non-binary",
+        }, format="json")
+        self.assertEqual(done.status_code, 200, done.data)
+        student.refresh_from_db()
+        self.assertEqual(student.gender, "Non-binary")
+        me = client.get("/api/v1/users/me/").data
+        self.assertEqual((me["needs_gender"], me["gender_given"]), (False, ""))
+
+    def test_a_returning_students_own_answer_stays(self):
+        student, _ = _last_years_student("learner0@students.example.test", gender="Non-binary")
+        self.assertEqual(self.register(gender="Man or male").status_code, 201)
+        student.refresh_from_db()
+        self.assertEqual(student.gender, "Non-binary")
 
 
 class FirstPasswordTests(GenderSetup, TestCase):

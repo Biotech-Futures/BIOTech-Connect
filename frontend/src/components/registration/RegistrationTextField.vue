@@ -40,6 +40,7 @@
       :aria-describedby="describedBy"
       :required="required"
       :disabled="disabled"
+      :clearable="clearable"
       @update:model-value="(value) => $emit('update:modelValue', String(value ?? ''))"
     />
     <!-- With suggestions, they drop down under it as the site's lists do. -->
@@ -116,7 +117,7 @@
 <script setup lang="ts">
 import { computed, ref, useSlots } from 'vue'
 
-import AppSelect from '@/components/AppSelect.vue'
+import AppSelect, { type AppSelectOption } from '@/components/AppSelect.vue'
 import { countWords } from '@/registration/registration'
 import { keptDigits, refuseNonDigitKey, refuseNonDigitPaste } from '@/utils/digitsOnly'
 
@@ -142,7 +143,9 @@ const props = withDefaults(
     wide?: boolean
     disabled?: boolean
     readonly?: boolean
-    options?: { value: string; label: string }[]
+    options?: AppSelectOption[]
+    /** A × that empties the dropdown's choice. */
+    clearable?: boolean
     /** A word limit, counted as it's typed. */
     maxWords?: number
     /** A number box, with its arrows, taking whole numbers alone (at most
@@ -170,6 +173,7 @@ const props = withDefaults(
     disabled: false,
     readonly: false,
     options: undefined,
+    clearable: false,
     maxWords: undefined,
     digits: false,
     maxLength: undefined,

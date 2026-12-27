@@ -48,6 +48,8 @@ from .serializers import (
 
 
 JOURNEY = "student_individual"
+# A supervisor's (or an admin's) Register one student.
+JOURNEY_ONE_STUDENT = "supervisor_individual"
 GROUP_JOURNEYS = {"student_team", "supervisor_group"}
 SUPERVISOR_JOURNEYS = {"supervisor_individual", "supervisor_group", "supervisor_csv"}
 STUDENT_JOURNEYS = [JOURNEY, "student_team", *sorted(SUPERVISOR_JOURNEYS)]
@@ -119,8 +121,8 @@ class StudentInput(StrictInput):
     guardianDeferred = StrictBooleanField(default=False)
     pronouns = serializers.CharField(max_length=100, allow_blank=True, default="")
     pronounsOther = serializers.CharField(max_length=100, allow_blank=True, default="")
-    # Needed from a student registering themselves; anyone else's is dropped, as
-    # they answer for themselves later (apps.users.gender).
+    # Needed from a student registering themselves. A supervisor or an admin may
+    # give their student's; a teammate's is dropped (apps.users.gender).
     gender = serializers.CharField(max_length=100, allow_blank=True, default="")
     genderOther = serializers.CharField(max_length=100, allow_blank=True, default="")
     profilePhoto = PhotoMetadataInput(allow_null=True, default=None)
@@ -167,6 +169,8 @@ class StudentInput(StrictInput):
             errors["pronounsOther"] = "Enter your pronouns."
         if self.context.get("registrant"):
             errors.update(gender_errors(data))
+        elif self.context.get("supervised"):
+            errors.update(gender_errors(data, own=False))
         else:
             data["gender"] = data["genderOther"] = ""
         if errors:
@@ -201,6 +205,8 @@ class GroupInput(StrictInput):
     codeToken = serializers.CharField(max_length=128, required=False, allow_blank=True)
     # The code of a registered group a student is joining instead of creating one.
     joinCode = serializers.CharField(max_length=12, required=False, allow_blank=True)
+    # Register one student: one of their supervisor's groups to put them in.
+    groupId = serializers.IntegerField(min_value=1, required=False)
 
 
 class PayloadInput(StrictInput):
@@ -225,6 +231,8 @@ class IntakeInput(StrictInput):
         journey, payload = data["journey"], data["payload"]
         errors = {}
         count = len(payload["students"])
+        if journey != JOURNEY_ONE_STUDENT and (payload.get("group") or {}).get("groupId"):
+            errors["payload.group.groupId"] = "Only Register one student assigns a student to a group."
         if journey in GROUP_JOURNEYS:
             group = payload.get("group") or {}
             joining = bool(group.get("joinCode"))
@@ -240,11 +248,10 @@ class IntakeInput(StrictInput):
                     else "A group must contain two to five students."
                 )
             # Shared interests are optional here: a student group has none
-            # (each member has their own), and nor may Register one student's
-            # group (students added). Register a student group asks for them
-            # on its page.
+            # (they're sent as each member's own). Register a student group
+            # asks for them on its page.
         else:
-            if "group" in payload:
+            if "group" in payload and not (journey == JOURNEY_ONE_STUDENT and payload["group"].get("groupId")):
                 errors["payload.group"] = "This journey does not create a group."
             if journey != "supervisor_csv" and count != 1:
                 errors["payload.students"] = "This journey registers one student."
@@ -287,6 +294,8 @@ class IntakeInput(StrictInput):
                 "registrant": (
                     not self.context.get("legacy") and journey not in SUPERVISOR_JOURNEYS and index == 0
                 ),
+                # Registered by their supervisor or an admin.
+                "supervised": journey in SUPERVISOR_JOURNEYS,
                 "guardian_optional": journey in SUPERVISOR_JOURNEYS or (journey == "student_team" and index > 0),
                 "group": journey in GROUP_JOURNEYS,
             })
@@ -595,10 +604,11 @@ def save_student(student, supervisor, now, *, registered_by, lookups=None):
     if returning:
         user.first_name, user.last_name = student["firstName"], student["lastName"]
         user.country, user.state = country, state
-        # Pronouns are optional, and gender isn't asked of a student someone
-        # else registers: theirs stay unless some are sent.
+        # Pronouns are optional: theirs stay unless some are sent. Their own
+        # answer on gender stays over one someone else gives.
         user.pronouns = pronouns or user.pronouns
-        user.gender = gender or user.gender
+        own = registered_by == StudentProfile.RegisteredBy.SELF
+        user.gender = (gender or user.gender) if own else (user.gender or gender)
         user.activate(save=False)
         user.save()
     else:
@@ -747,20 +757,69 @@ def joinable_group(code, joining):
     return group
 
 
+def interests_of_groups(groups) -> dict[int, list[str]]:
+    """Each group's Area(s) of Interest, by its id: its shared ones (a
+    supervisor's group), else those of the student who made it, who chose
+    them for every member."""
+    ids = [group.pk for group in groups]
+    found = {pk: [] for pk in ids}
+    for pk, name in GroupInterest.objects.filter(group_id__in=ids).order_by("pk").values_list(
+        "group_id", "interest__interest_desc",
+    ):
+        found[pk].append(name)
+    first = {}
+    for pk, user_id in GroupMembership.objects.filter(
+        group_id__in=[pk for pk in ids if not found[pk]], left_at__isnull=True,
+        membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
+    ).order_by("pk").values_list("group_id", "user_id"):
+        first.setdefault(pk, user_id)
+    theirs = {}
+    for user_id, name in UserInterest.objects.filter(user_id__in=first.values()).order_by("pk").values_list(
+        "user_id", "interest__interest_desc",
+    ):
+        theirs.setdefault(user_id, []).append(name)
+    return {pk: names or list(theirs.get(first.get(pk), [])) for pk, names in found.items()}
+
+
 def group_interests(group) -> list[str]:
-    """A group's Area(s) of Interest, for a student joining it: its shared
-    ones (a supervisor's group), else those of the student who made it, who
-    chose them for every member."""
-    shared = list(
-        GroupInterest.objects.filter(group=group).order_by("pk").values_list("interest__interest_desc", flat=True)
+    """A group's Area(s) of Interest, for a student put in it."""
+    return interests_of_groups([group])[group.pk]
+
+
+def supervisors_groups(email):
+    """The groups the supervisor with this email has, as My Groups lists them."""
+    from .supervisor_group_views import _owned_groups
+
+    profile = SupervisorProfile.objects.select_related("user").filter(user__email__iexact=email).first()
+    return _owned_groups(profile.user) if profile else Groups.objects.none()
+
+
+def assignable_group(group_id, supervisor_email):
+    """The supervisor's group to put a student in as they're registered,
+    locked, if it has room for them."""
+    if not supervisors_groups(supervisor_email).filter(pk=group_id).exists():
+        raise serializers.ValidationError({"group.groupId": ["Choose one of the supervisor's groups."]})
+    group = Groups.objects.select_for_update().get(pk=group_id)
+    if student_count(group) >= GROUP_MAX_STUDENTS:
+        raise serializers.ValidationError({
+            "group.groupId": [f"{group.group_name} already has {GROUP_MAX_STUDENTS} students. Choose another group."],
+        })
+    return group
+
+
+def assign_to_group(user, group, actor) -> None:
+    """Put a student just registered in ``group``, as My Groups does. Not
+    recorded as the registration's own group, which is one it made (My Groups'
+    Waiting Area goes by that)."""
+    GroupMembership.objects.create(
+        group=group, user=user, membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
     )
-    if shared:
-        return shared
-    first = GroupMembership.objects.filter(
-        group=group, left_at__isnull=True, membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
-    ).order_by("pk").values_list("user_id", flat=True).first()
-    return list(
-        UserInterest.objects.filter(user_id=first).order_by("pk").values_list("interest__interest_desc", flat=True)
+    if group.formed_by == Groups.FormedBy.MEMBERS:
+        place_when_formed(group)
+    sync_supervisor_memberships_for_student(user.pk)
+    log_audit_event(
+        actor=actor, entity_type="group", entity_id=group.pk, action="registration_assign",
+        after_state={"group_name": group.group_name, "student_ids": [user.pk]},
     )
 
 
@@ -973,6 +1032,11 @@ def _register(request):
                 supervisor = group_supervisor(joining)
                 # The group's interests are every member's.
                 students[0]["interests"] = group_interests(joining) or students[0]["interests"]
+            # Register one student, into one of their supervisor's groups.
+            assign_id = payload.get("group", {}).get("groupId") if journey == JOURNEY_ONE_STUDENT else None
+            assigning = assignable_group(assign_id, supervisor["email"]) if assign_id else None
+            if assigning:
+                students[0]["interests"] = group_interests(assigning) or students[0]["interests"]
             errors, warnings, provenance = {}, [], []
             # Every address's email check on file, in one query for the submission:
             # the students', their guardians', and the supervisor a student named.
@@ -1048,6 +1112,8 @@ def _register(request):
             group = (
                 save_group(users, payload, actor_user, joining=joining) if journey in GROUP_JOURNEYS else None
             )
+            if assigning:
+                assign_to_group(users[0], assigning, actor_user)
             submission = RegistrationSubmission.objects.create(
                 idempotency_key=key, request_digest=digest, window=window, student=users[0],
                 student_count=len(users), journey=journey, group=group,
@@ -1192,6 +1258,40 @@ class RegistrationGroupCodeView(APIView):
             {"code": held.code, "token": held.token, "expires_at": held.expires_at.isoformat()},
             status=201,
         )
+
+
+class RegistrationGroupsView(APIView):
+    """GET: a supervisor's groups, to put a student in as they're registered
+    (Register one student): ``[{id, name, students, full, interests}]``, in
+    their order on My Groups. An admin gives the supervisor they chose
+    (``?supervisor=<email>``), and gets none without one."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    authentication_classes = [SessionAuthentication]
+
+    def get(self, request):
+        email = authenticated_supervisor(request)["email"]
+        chosen = (request.query_params.get("supervisor") or "").strip()
+        if chosen and (is_admin(request.user) or request.user.is_staff or request.user.is_superuser):
+            email = chosen
+        groups = list(supervisors_groups(email).order_by("group_name", "id")) if email else []
+        order = SupervisorProfile.objects.filter(user__email__iexact=email).values_list("group_order", flat=True).first()
+        place = {group_id: index for index, group_id in enumerate(order or [])}
+        groups.sort(key=lambda group: place.get(group.pk, len(place)))
+        counts = {}
+        for group_id in GroupMembership.objects.filter(
+            group__in=groups, left_at__isnull=True,
+            membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
+        ).values_list("group_id", flat=True):
+            counts[group_id] = counts.get(group_id, 0) + 1
+        interests = interests_of_groups(groups)
+        return Response([
+            {
+                "id": group.pk, "name": group.group_name, "students": counts.get(group.pk, 0),
+                "full": counts.get(group.pk, 0) >= GROUP_MAX_STUDENTS, "interests": interests[group.pk],
+            }
+            for group in groups
+        ])
 
 
 class GroupJoinThrottle(AnonRateThrottle):

@@ -46,6 +46,7 @@ from .registration_sheet import RegistrationSheetView, RegistrationTemplateView
 from .registration_intake import (
     RegistrationCountriesView,
     RegistrationGroupCodeView,
+    RegistrationGroupsView,
     RegistrationGroupJoinView,
     RegistrationIntakeView,
     RegistrationManagementView,
@@ -108,6 +109,7 @@ urlpatterns = [
     path("registration-intake/", RegistrationIntakeView.as_view(), name="registration-intake"),
     path("registration/countries/", RegistrationCountriesView.as_view(), name="registration-countries"),
     path("registration/group-code/", RegistrationGroupCodeView.as_view(), name="registration-group-code"),
+    path("registration/groups/", RegistrationGroupsView.as_view(), name="registration-groups"),
     path("registration/group-code/<str:code>/", RegistrationGroupJoinView.as_view(), name="registration-group-join"),
     path("registration/states/", RegistrationStatesView.as_view(), name="registration-states"),
     path("registration/universities/", RegistrationUniversitiesView.as_view(), name="registration-universities"),

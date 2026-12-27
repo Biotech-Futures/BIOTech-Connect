@@ -894,46 +894,121 @@ describe('registration gateway UI integration', () => {
     wrapper.unmount()
   })
 
-  it('registers Register one student with students added as one group', async () => {
-    const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({
-      ok: true,
-      receipt: {
-        referenceCode: 'REG-3001',
-        journey: 'supervisor_group',
-        studentCount: 2,
-        submittedAt: '2026-10-07T06:00:00Z',
-      },
+  describe('Assign to Group on Register one student', () => {
+    const groups = (students: number) => [
+      { id: 7, name: 'BTF07', students, full: students >= 5, interests: ['Space & Astrobiology'] },
+      { id: 8, name: 'BTF08', students: 5, full: true, interests: [] },
+      { id: 9, name: 'BTF09', students: 0, full: false, interests: [] },
+    ]
+    let inBtf07 = 4
+    const mountWithGroups = async (send: RegistrationGateway['submit']) => {
+      inBtf07 = 4
+      const fetchGroups = vi.fn(async (url: unknown) =>
+        new Response(JSON.stringify(String(url).includes('/registration/groups/') ? groups(inBtf07) : {})),
+      )
+      vi.stubGlobal('fetch', fetchGroups)
+      const wrapper = mountSupervisorWithGateway({ submit: send })
+      await prepareSupervisorStudent(wrapper)
+      await flushPromises()
+      return wrapper
+    }
+    const picker = (wrapper: VueWrapper) =>
+      wrapper.findAllComponents({ name: 'AppSelect' }).find((select) => select.props('id') === 'supervisorIndividual-groupId')!
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('offers the groups with room, after the interests, and full ones only to see', async () => {
+      const wrapper = await mountWithGroups(vi.fn())
+      expect(picker(wrapper).props('options')).toEqual([
+        { value: '7', label: 'BTF07', detail: '4 of 5 students', disabled: false },
+        { value: '8', label: 'BTF08', detail: 'Full', disabled: true },
+        { value: '9', label: 'BTF09', detail: '0 of 5 students', disabled: false },
+      ])
+      const html = wrapper.html()
+      expect(html.indexOf('interest-selector')).toBeLessThan(html.indexOf('or-divider'))
+      expect(html.indexOf('or-divider')).toBeLessThan(html.indexOf('supervisorIndividual-groupId'))
+      wrapper.unmount()
     })
+
+    it("shows the group's areas in place of theirs, until it's cleared", async () => {
+      const wrapper = await mountWithGroups(vi.fn())
+      const setup = setupOf(wrapper)
+      setup.forms.supervisorIndividual.groupId = '7'
+      await wrapper.vm.$nextTick()
+      const selector = wrapper.get('.interest-selector')
+      expect(selector.attributes('disabled')).toBeDefined()
+      expect(selector.text()).toContain('From BTF07.')
+      const ticked = selector.findAll<HTMLInputElement>('input').filter((box) => box.element.checked)
+      expect(ticked.map((box) => box.element.value)).toEqual(['Space & Astrobiology'])
+      // One with no areas of its own leaves them theirs, as does none.
+      for (const groupId of ['9', '']) {
+        setup.forms.supervisorIndividual.groupId = groupId
+        await wrapper.vm.$nextTick()
+        expect(wrapper.get('.interest-selector').attributes('disabled')).toBeUndefined()
+      }
+      expect(setup.forms.supervisorIndividual.student.interests).toEqual(['Biomedical Innovations'])
+      wrapper.unmount()
+    })
+
+    it('registers them into it, says so, and looks again at which have room', async () => {
+      const send = vi.fn<RegistrationGateway['submit']>().mockImplementation(async () => {
+        inBtf07 = 5
+        return {
+          ok: true,
+          receipt: {
+            referenceCode: 'REG-9', journey: 'supervisor_individual', studentCount: 1, submittedAt: '2026-10-07T06:00:00Z',
+          },
+        }
+      })
+      const wrapper = await mountWithGroups(send)
+      setupOf(wrapper).forms.supervisorIndividual.groupId = '7'
+      await submit(wrapper)
+      expect(send).toHaveBeenCalledOnce()
+      expect((send.mock.calls[0]![0].payload as { groupId: string }).groupId).toBe('7')
+      expect(wrapper.get('[data-test="registered-note"]').text()).toContain('is registered in BTF07.')
+      expect(setupOf(wrapper).forms.supervisorIndividual.groupId).toBe('')
+      expect(picker(wrapper).props('options')[0]).toMatchObject({ detail: 'Full', disabled: true })
+      wrapper.unmount()
+    })
+
+    it('says when the group filled up meanwhile', async () => {
+      const send = vi.fn<RegistrationGateway['submit']>().mockImplementation(async () => {
+        inBtf07 = 5
+        return {
+          ok: false,
+          message: 'Check the highlighted fields.',
+          fieldErrors: { 'supervisorIndividual.groupId': 'BTF07 already has 5 students. Choose another group.' },
+        }
+      })
+      const wrapper = await mountWithGroups(send)
+      setupOf(wrapper).forms.supervisorIndividual.groupId = '7'
+      await submit(wrapper)
+      expect(wrapper.text()).toContain('BTF07 already has 5 students. Choose another group.')
+      expect(setupOf(wrapper).forms.supervisorIndividual.groupId).toBe('')
+      wrapper.unmount()
+    })
+  })
+
+  it("sends a supervisor's group's interests for every student in it", async () => {
+    const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({ ok: false, message: 'Stop here.' })
     const wrapper = mountSupervisorWithGateway({ submit: send })
     await prepareSupervisorStudent(wrapper)
-    const setup = setupOf(wrapper) as unknown as {
-      forms: { supervisorIndividual: { student: object; extraStudents: object[] } }
-    }
-    setup.forms.supervisorIndividual.extraStudents.push({
-      ...setup.forms.supervisorIndividual.student,
-      firstName: 'Sam',
-      email: 'sam@example.com',
-      emailConfirm: 'sam@example.com',
-      interests: ['Water & Energy Tech'],
-    })
-    // Students added: registered from Review, as before.
-    setupOf(wrapper).currentStep = 1
+    const setup = setupOf(wrapper)
+    const { student } = setup.forms.supervisorIndividual
+    setup.journey = 'supervisor_group'
+    setup.forms.supervisorGroup.interests = ['Water & Energy Tech', 'Space & Astrobiology']
+    setup.forms.supervisorGroup.students = ['alex', 'sam'].map((name) => ({
+      ...student,
+      email: `${name}@example.com`,
+      emailConfirm: `${name}@example.com`,
+      interests: [],
+    }))
+    setup.currentStep = 2
     await wrapper.vm.$nextTick()
     await submit(wrapper)
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
-
-    const request = send.mock.calls[0]![0] as {
-      journey: string
-      payload: { students: Array<{ firstName: string; interests: string[] }>; interests: string[] }
-    }
-    expect(request.journey).toBe('supervisor_group')
-    expect(request.payload.students.map((student) => student.firstName)).toEqual(['Alex', 'Sam'])
-    // The group's interests are theirs; the members have none of their own.
-    expect(request.payload.interests).toEqual(['Biomedical Innovations', 'Water & Energy Tech'])
-    expect(request.payload.students.every((student) => !student.interests.length)).toBe(true)
-    // Then the saved registration's page, as before.
-    await vi.waitFor(() => expect(wrapper.find('.success-body').exists()).toBe(true))
-    expect(wrapper.find('[data-test="registered-note"]').exists()).toBe(false)
+    expect(send).toHaveBeenCalledOnce()
+    const { payload } = send.mock.calls[0]![0] as { payload: { students: { interests: string[] }[]; interests: string[] } }
+    expect(payload.interests).toEqual(['Water & Energy Tech', 'Space & Astrobiology'])
+    expect(payload.students.map((each) => each.interests)).toEqual([payload.interests, payload.interests])
     wrapper.unmount()
   })
 

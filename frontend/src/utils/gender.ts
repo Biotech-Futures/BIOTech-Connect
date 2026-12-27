@@ -13,6 +13,14 @@ export const GENDER_OPTIONS = ['Man or male', 'Woman or female', 'Non-binary', G
 
 export const GENDER_SELECT_OPTIONS = GENDER_OPTIONS.map((gender) => ({ value: gender, label: gender }))
 
+/** The question about a student, asked of who registers them: the standard's
+ *  own "they" wording. What's sent and saved is the same. */
+export const THEIR_GENDER_QUESTION = 'How do they describe their gender?'
+export const THEIR_GENDER_SELECT_OPTIONS = GENDER_OPTIONS.map((gender) => ({
+  value: gender,
+  label: gender === GENDER_OTHER ? 'They use a different term (please specify)' : gender,
+}))
+
 /** The choice is null once cleared with the ×. */
 export type GenderDraft = { choice: string | null; other: string }
 

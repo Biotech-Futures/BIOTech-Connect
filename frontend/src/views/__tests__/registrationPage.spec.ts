@@ -496,12 +496,12 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).not.toContain('School-only grouping')
     expect(wrapper.text()).not.toContain('Cross-school grouping')
 
-    // A group starts at its students; its Mutual Area(s) of Interest come after.
+    // A group starts at its Area(s) of Interest; its students come after.
     const group = mountPage('supervisor')
     await clickButton(group, 'Register a student group')
-    expect(group.text()).toContain('Add 2–5 students')
-    expect(group.find('#supervisorGroup-students-0-email').exists()).toBe(true)
-    expect(group.text()).not.toContain('Mutual Area(s) of Interest')
+    expect(group.findAll('.step-navigation__label').map((item) => item.text())).toEqual(['Group', 'Students', 'Review'])
+    expect(group.text()).toContain('Choose the areas of interest for this group.')
+    expect(group.find('#supervisorGroup-students-0-email').exists()).toBe(false)
 
     const csv = mountPage('supervisor')
     await openCsvUpload(csv)
@@ -560,34 +560,58 @@ describe('canonical registration intake', () => {
     expect(csv.text()).not.toContain('Confirm student email')
   })
 
-  it('adds students to Register one student on the same page, then a Review step until they go again', async () => {
+  it('registers one student alone on Register one student, with no Add student', async () => {
     const wrapper = mountPage('supervisor')
     await clickButton(wrapper, 'Register one student')
     expect(wrapper.find('.step-navigation').exists()).toBe(false)
-    const add = wrapper.findAll('.form-footer button').find((button) => button.text() === 'Add student')!
-    await add.trigger('click')
+    expect(wrapper.findAll('.form-footer button').map((button) => button.text())).toEqual(['Submit registration'])
+    expect(wrapper.text()).not.toContain('Adding a student will put them in the same group')
+    // Their own interests are still asked for, after their guardian's contact.
+    expect(wrapper.findAll('.interest-selector')).toHaveLength(1)
+    const html = wrapper.html()
+    expect(html.indexOf('Add guardian contact (optional)')).toBeLessThan(html.indexOf('interest-selector'))
+    await wrapper.get('input[name="supervisorIndividual-student-interests"][value="Water & Energy Tech"]').setValue(true)
+    const { forms } = wrapper.vm as unknown as { forms: { supervisorIndividual: { student: { interests: string[] } } } }
+    expect(forms.supervisorIndividual.student.interests).toEqual(['Water & Energy Tech'])
+  })
 
-    expect(wrapper.get('.page-title').text()).toBe('Register one student')
-    expect(wrapper.findAll('.step-navigation__label').map((item) => item.text())).toEqual([
-      'Student',
-      'Review',
-    ])
-    expect(wrapper.find('.form-footer button[type="submit"]').text()).toBe('Continue')
-    expect(wrapper.findAll('.student-entry__heading h3').map((heading) => heading.text())).toEqual([
-      'Student 1',
-      'Student 2',
-    ])
-    expect(wrapper.find('#supervisorIndividual-student-email').exists()).toBe(true)
-    expect(wrapper.find('#supervisorIndividual-extraStudents-0-email').exists()).toBe(true)
-
-    // Student 2 can go again; Student 1 can't.
-    const removes = wrapper.findAll('.student-entry__heading button')
-    expect(removes).toHaveLength(1)
-    await removes[0]!.trigger('click')
-    expect(wrapper.find('.student-entry__heading').exists()).toBe(false)
-    // On its own again: no Review.
-    expect(wrapper.find('.step-navigation').exists()).toBe(false)
-    expect(wrapper.find('.form-footer button[type="submit"]').text()).toBe('Submit registration')
+  it("asks a supervisor for each student's gender under their country and state, if they know it", async () => {
+    for (const [title, step, prefix] of [
+      ['Register one student', 0, 'supervisorIndividual-student'],
+      ['Register a student group', 1, 'supervisorGroup-students-1'],
+    ] as const) {
+      const wrapper = mountPage('supervisor')
+      await clickButton(wrapper, title)
+      const setup = wrapper.vm as unknown as {
+        currentStep: number
+        validateCurrentStep: () => boolean
+        errors: Record<string, string>
+        forms: {
+          supervisorIndividual: { student: { gender: string } }
+          supervisorGroup: { students: { gender: string }[] }
+        }
+      }
+      setup.currentStep = step
+      await wrapper.vm.$nextTick()
+      const label = wrapper.get(`#${prefix}-gender-label`).text()
+      expect(label).toContain('How do they describe their gender?')
+      expect(label).toContain('(Optional)')
+      const html = wrapper.html()
+      const [state, gender, guardian] = [`${prefix}-state`, `${prefix}-gender`, 'Add guardian contact'].map((text) =>
+        text.startsWith('Add') ? html.indexOf(text, html.indexOf(`${prefix}-gender`)) : html.indexOf(text),
+      )
+      expect(state).toBeLessThan(gender!)
+      expect(gender).toBeLessThan(guardian!)
+      // Left blank it's fine; half answered it isn't.
+      const field = `${prefix.replace(/-/g, '.')}.genderOther`
+      setup.validateCurrentStep()
+      expect(Object.keys(setup.errors).filter((key) => key.includes('gender'))).toEqual([])
+      const student = step ? setup.forms.supervisorGroup.students[1]! : setup.forms.supervisorIndividual.student
+      student.gender = 'I use a different term (please specify)'
+      setup.validateCurrentStep()
+      expect(setup.errors[field]).toBe('Enter the term they use.')
+      wrapper.unmount()
+    }
   })
 
   it('asks a student for all of their supervisor: each part is required', async () => {
@@ -702,7 +726,7 @@ describe('canonical registration intake', () => {
     expect(setup.forms.supervisorGroup.students[2].country).toBe('New Zealand')
 
     setup.forms.supervisorGroup.students[0].school = 'Cardinal College'
-    setup.currentStep = 0
+    setup.currentStep = 1
     await flushPromises()
     await wrapper.get('#supervisorGroup-students-1-school').trigger('focus')
     expect(wrapper.findAll('.registration-field__suggestion').map((option) => option.text())).toEqual([
@@ -714,38 +738,26 @@ describe('canonical registration intake', () => {
     expect(wrapper.findAll('.registration-field__suggestion').map((option) => option.text())).toEqual(['Auckland'])
   })
 
-  it("asks a group's interests after its students: all theirs ticked, every area by how many chose it", async () => {
+  it("asks a supervisor's group for its interests first, then its students", async () => {
     const wrapper = mountPage('supervisor')
     await clickButton(wrapper, 'Register a student group')
-    const setup = wrapper.vm as unknown as {
-      currentStep: number
-      forms: { supervisorGroup: { students: { interests: string[] }[]; interests: string[] } }
-    }
-    setup.forms.supervisorGroup.students[0].interests = ['Space & Astrobiology', 'Water & Energy Tech']
-    setup.forms.supervisorGroup.students[1].interests = ['Water & Energy Tech']
-    setup.currentStep = 1
+    const setup = wrapper.vm as unknown as { currentStep: number; forms: { supervisorGroup: { interests: string[] } } }
+    expect(wrapper.get('.interest-selector legend').text()).toContain("Group's Area(s) of Interest")
+    expect(wrapper.find('.form-footer').text()).not.toContain('Add student')
+    // One at least, to go on.
+    await wrapper.get('form').trigger('submit')
     await flushPromises()
-
-    // What both chose is ticked; the list puts the most chosen first.
+    expect(setup.currentStep).toBe(0)
+    expect(wrapper.text()).toContain('Choose at least one group interest.')
+    await wrapper.get('input[name="supervisor-group-interests"][value="Water & Energy Tech"]').setValue(true)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(setup.currentStep).toBe(1)
     expect(setup.forms.supervisorGroup.interests).toEqual(['Water & Energy Tech'])
-    const labels = wrapper.findAll('.interest-selector__options label').map((label) => label.text())
-    expect(labels[0]).toBe('Water & Energy Tech 2 of 2')
-    expect(labels[1]).toBe('Space & Astrobiology 1 of 2')
-    expect(labels).toHaveLength(9)
-
-    // Back to the students, then here again: one ticked already (as a saved
-    // draft's), and what they now all chose ticked beside it.
-    setup.currentStep = 0
-    await flushPromises()
-    setup.forms.supervisorGroup.interests = ['Food & Agriculture Technology']
-    setup.forms.supervisorGroup.students[1].interests = ['Water & Energy Tech', 'Space & Astrobiology']
-    setup.currentStep = 1
-    await flushPromises()
-    expect(setup.forms.supervisorGroup.interests).toEqual([
-      'Food & Agriculture Technology',
-      'Space & Astrobiology',
-      'Water & Energy Tech',
-    ])
+    expect(wrapper.find('#supervisorGroup-students-0-email').exists()).toBe(true)
+    // Not asked again of each student.
+    expect(wrapper.find('.interest-selector').exists()).toBe(false)
+    expect(wrapper.find('.form-footer').text()).toContain('Add student')
   })
 
   it('turns a group down to one student into Register one student, with no policies to tick', async () => {
@@ -753,11 +765,14 @@ describe('canonical registration intake', () => {
     await clickButton(wrapper, 'Register a student group')
     const setup = wrapper.vm as unknown as {
       journey: string
+      currentStep: number
       forms: {
-        supervisorGroup: { students: { firstName: string }[] }
-        supervisorIndividual: { student: { firstName: string } }
+        supervisorGroup: { students: { firstName: string }[]; interests: string[] }
+        supervisorIndividual: { student: { firstName: string; interests: string[] } }
       }
     }
+    setup.currentStep = 1
+    setup.forms.supervisorGroup.interests = ['Water & Energy Tech']
     setup.forms.supervisorGroup.students[0].firstName = 'Ada'
     await wrapper.vm.$nextTick()
     const remove = () =>
@@ -769,6 +784,8 @@ describe('canonical registration intake', () => {
 
     expect(setup.journey).toBe('supervisor_individual')
     expect(setup.forms.supervisorIndividual.student.firstName).toBe('Ada')
+    // What was chosen for the group is theirs.
+    expect(setup.forms.supervisorIndividual.student.interests).toEqual(['Water & Energy Tech'])
     expect(wrapper.find('.step-navigation').exists()).toBe(false)
     // A supervisor registering students isn't agreeing for them.
     expect(wrapper.find('[data-test="policies-agree"]').exists()).toBe(false)
