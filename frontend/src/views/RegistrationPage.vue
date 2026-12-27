@@ -127,7 +127,7 @@
         :error="confirmError"
         @confirm="sendConfirming"
         @resend="sendConfirming()"
-        @change="changeEmail"
+        @back="leaveConfirming"
       />
     </div>
 
@@ -3811,19 +3811,15 @@ const sendConfirming = async (emailCode?: string) => {
   }
 }
 
-// Back to the form as it was, at their email.
-const changeEmail = async () => {
+// Back to Review, as they left it, but for a mentor's signature: its box opens
+// empty, so they sign again (as they do coming back from another step).
+const leaveConfirming = () => {
+  if (!confirming.value) return
   confirming.value = null
   confirmError.value = ''
   submitted = null
-  const field = journey.value ? selfBoxes[journey.value]?.()?.field : undefined
-  if (!journey.value || !field) return
-  currentStep.value = earliestRegistrationErrorStep(journey.value, [field]) ?? 0
-  scrollToTop()
-  await nextTick()
-  const box = document.getElementById(field.replace(/\./g, '-')) as HTMLInputElement | null
-  box?.focus({ preventScroll: true })
-  box?.select()
+  forms.mentor.signature = ''
+  void focusStep()
 }
 
 // What the server answered: something to correct or confirm, or it's saved.
@@ -3838,7 +3834,7 @@ const finishSubmitting = async (result: RegistrationGatewayResult, asGroup: bool
       return
     }
     // Something in the form after all: shown there.
-    confirming.value = null
+    leaveConfirming()
     if (result.warnings?.length) {
       registrationWarnings.value = asGroup
         ? result.warnings.map((warning) => ({

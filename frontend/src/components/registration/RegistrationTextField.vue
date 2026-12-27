@@ -43,7 +43,11 @@
       @update:model-value="(value) => $emit('update:modelValue', String(value ?? ''))"
     />
     <!-- With suggestions, they drop down under it as the site's lists do. -->
-    <span v-else class="registration-field__control">
+    <span
+      v-else
+      class="registration-field__control"
+      :class="{ 'registration-field__control--beside': $slots.beside }"
+    >
       <input
         :id="id"
         class="app-input"
@@ -63,7 +67,7 @@
         :required="required"
         :disabled="disabled"
         :readonly="readonly"
-        :inputmode="digits ? 'numeric' : undefined"
+        :inputmode="digits ? 'numeric' : inputmode"
         :maxlength="digits ? undefined : maxLength"
         :min="min"
         :max="max"
@@ -90,6 +94,8 @@
           {{ suggestion }}
         </li>
       </ul>
+      <!-- Right of the box: a button for it (pasting a code). -->
+      <slot name="beside" />
     </span>
     <span v-if="hint" :id="`${id}-hint`" class="registration-field__hint">{{ hint }}</span>
     <span
@@ -121,6 +127,8 @@ const props = withDefaults(
     label: string
     type?: string
     autocomplete?: string
+    /** The keyboard a phone shows, for a text box (a code's digits). */
+    inputmode?: 'numeric'
     placeholder?: string
     /** Under the question, before the box. */
     description?: string
@@ -149,6 +157,7 @@ const props = withDefaults(
   {
     type: 'text',
     autocomplete: undefined,
+    inputmode: undefined,
     placeholder: undefined,
     description: undefined,
     hint: undefined,
@@ -252,6 +261,12 @@ const wordCount = computed(() => countWords(props.modelValue))
 /* As wide as the shared box (app-input) in it, so its list is too. */
 .registration-field__control:has(> .app-input:not(.app-input--wide)) {
   max-width: var(--app-input-max-width);
+}
+
+.registration-field__control--beside {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 /* As the site's dropdown lists (AppSelect's). */

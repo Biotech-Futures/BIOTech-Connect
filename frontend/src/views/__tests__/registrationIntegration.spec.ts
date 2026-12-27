@@ -375,17 +375,24 @@ describe('registration gateway UI integration', () => {
       wrapper.unmount()
     })
 
-    it('goes back to their email, with everything as they left it', async () => {
+    it('goes back to Review, with everything as they left it', async () => {
       const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue(asked())
       const wrapper = mountWithGateway({ submit: send })
       await prepareStudent(wrapper)
       await submit(wrapper)
-      await wrapper.get('[data-test="change-email"]').trigger('click')
+      // Only a mentor signs: their box opens empty again, so it's signed again.
+      setupOf(wrapper).forms.mentor.signature = 'data:image/png;base64,iVBORw0KGgo='
+      await wrapper.get('[data-test="back-to-form"]').trigger('click')
       await flushPromises()
       const setup = setupOf(wrapper)
-      expect(setup.currentStep).toBe(0)
+      expect(wrapper.find('#registration-code').exists()).toBe(false)
+      expect(setup.currentStep).toBe(3)
       expect(setup.forms.studentIndividual.student.firstName).toBe('Alex')
-      expect(document.activeElement?.id).toBe('studentIndividual-student-email')
+      expect(setup.forms.mentor.signature).toBe('')
+      // Submitted again, it asks for the code again.
+      await submit(wrapper)
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('#registration-code').exists()).toBe(true)
       wrapper.unmount()
     })
 

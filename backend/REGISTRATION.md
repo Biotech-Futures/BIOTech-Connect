@@ -357,8 +357,8 @@ supervisor, and a late link isn't used.
    photo and `Idempotency-Key`) with it in `X-Registration-Code`. The right one
    saves the registration (`201`, with its `passwordToken`). A wrong or expired
    one is `400` on `emailCode`.
-3. **Send again** is the same request with no code. **Change email** goes back to
-   the form, its answers still there.
+3. **Send again** is the same request with no code. **Back** returns to Review,
+   the answers still there, to change their address or anything else.
 
 | Limit | Value |
 |---|---|

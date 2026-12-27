@@ -40,6 +40,48 @@ describe('ConfirmEmail', () => {
     wrapper.unmount()
   })
 
+  describe('the Paste button', () => {
+    const withClipboard = (readText: () => Promise<string>) => vi.stubGlobal('navigator', { clipboard: { readText } })
+    afterEach(() => vi.unstubAllGlobals())
+    const paste = async (wrapper: ReturnType<typeof mountIt>) => {
+      await wrapper.get('[data-test="paste-code"]').trigger('click')
+      await vi.advanceTimersByTimeAsync(0)
+    }
+
+    it('pastes the code they copied, and confirms it', async () => {
+      withClipboard(async () => ' 123456\n')
+      const wrapper = mountIt()
+      await paste(wrapper)
+      expect(wrapper.get<HTMLInputElement>('#registration-code').element.value).toBe('123456')
+      expect(wrapper.emitted('confirm')).toEqual([['123456']])
+      wrapper.unmount()
+    })
+
+    it('says so when what they copied is not a code, without trying it', async () => {
+      withClipboard(async () => '0400 000 000')
+      const wrapper = mountIt()
+      await paste(wrapper)
+      expect(wrapper.get('[role="alert"]').text()).toContain("You haven't copied a 6-digit code.")
+      expect(wrapper.emitted('confirm')).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it('says so when the browser refuses', async () => {
+      withClipboard(async () => Promise.reject(new Error('denied')))
+      const wrapper = mountIt()
+      await paste(wrapper)
+      expect(wrapper.get('[role="alert"]').text()).toContain("Your browser didn't allow pasting")
+      wrapper.unmount()
+    })
+
+    it('is not shown where a page cannot read what was copied', () => {
+      vi.stubGlobal('navigator', {})
+      const wrapper = mountIt()
+      expect(wrapper.find('[data-test="paste-code"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+  })
+
   it('asks for all six digits, and shows why a code was refused', async () => {
     const wrapper = mountIt()
     await wrapper.get('form').trigger('submit')
@@ -76,10 +118,10 @@ describe('ConfirmEmail', () => {
     wrapper.unmount()
   })
 
-  it('goes back to change the address, but nothing twice while it waits', async () => {
+  it('goes back, but nothing twice while it waits', async () => {
     const wrapper = mountIt()
-    await wrapper.get('[data-test="change-email"]').trigger('click')
-    expect(wrapper.emitted('change')).toHaveLength(1)
+    await wrapper.get('[data-test="back-to-form"]').trigger('click')
+    expect(wrapper.emitted('back')).toHaveLength(1)
     await wrapper.setProps({ busy: true })
     await wrapper.get('form').trigger('submit')
     expect(wrapper.emitted('confirm')).toBeUndefined()
