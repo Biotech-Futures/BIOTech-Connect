@@ -556,7 +556,12 @@ and `supervisor_self` (a supervisor registering themselves), across every
 journey: the four sign-ups, a supervisor's three and an admin's three (a CSV
 row as it's corrected in the review table). Each student's School box is
 checked as it's left too (kind `school`): one that looks like a university
-is a warning, confirmed with `ConfirmSchoolOverride`. On the page
+is a warning, confirmed with `ConfirmSchoolOverride`. An address already used
+comes with `sign_in: true` when the account is the same kind as the person
+registering (a student's for `student`, a mentor's for `mentor`, a supervisor's
+for `supervisor_self`) and is active. For someone registering themselves, the
+page then adds a "Sign in instead" link after the message, which opens the
+sign-in page with the address filled in. On the page
 (`frontend/src/registration/emailFieldCheck.ts`, through the gateway's
 `checkEmailField`):
 

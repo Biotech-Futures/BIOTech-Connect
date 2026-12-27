@@ -27,7 +27,14 @@
         :required="markRequired"
         wide
         @blur="emit('box-left', 'email')"
-      />
+      >
+        <template #error>
+          <EmailBoxError
+            :error="fieldError('email')"
+            :state="ownEmail ? emailState?.(`${prefix}.email`, student.email) : undefined"
+          />
+        </template>
+      </RegistrationTextField>
       <!-- Checked as it's left: a warning, under it (Submit asks for it to be ticked). -->
       <EmailCheckNote
         class="student-editor__note"
@@ -165,6 +172,7 @@
 import { computed, watch } from 'vue'
 
 import AppSelect, { type AppSelectOption } from '@/components/AppSelect.vue'
+import EmailBoxError from '@/components/registration/EmailBoxError.vue'
 import EmailCheckNote from '@/components/registration/EmailCheckNote.vue'
 import RegistrationInterestSelector from '@/components/registration/RegistrationInterestSelector.vue'
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
@@ -191,6 +199,9 @@ const props = withDefaults(
     /** Its boxes' checks, by their paths (registration/emailFieldCheck): the
      *  state for the address (or school) there now. */
     emailState?: (path: string, email: string) => EmailBoxState | undefined
+    /** The student is the one registering, so an account they already have is
+     *  theirs to sign in to instead; not so for one registered by someone else. */
+    ownEmail?: boolean
   }>(),
   {
     allowGuardianDefer: false,
@@ -198,6 +209,7 @@ const props = withDefaults(
     schoolSuggestions: () => [],
     regionSuggestions: () => [],
     emailState: undefined,
+    ownEmail: false,
   },
 )
 

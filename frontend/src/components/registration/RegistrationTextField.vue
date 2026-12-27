@@ -100,7 +100,10 @@
     >
       {{ wordCount }} / {{ maxWords }} words
     </span>
-    <span v-if="error" :id="`${id}-error`" class="registration-field__error">{{ error }}</span>
+    <!-- Its slot for an error with more than text in it (a link). -->
+    <span v-if="error" :id="`${id}-error`" class="registration-field__error">
+      <slot name="error">{{ error }}</slot>
+    </span>
   </label>
 </template>
 

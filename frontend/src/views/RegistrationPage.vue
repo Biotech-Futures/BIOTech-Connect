@@ -347,6 +347,7 @@
                 section="identity"
                 :errors="errors"
                 :email-state="emailChecks.stateOf"
+                own-email
                 @box-left="checkStudentBox('studentIndividual.student', forms.studentIndividual.student, $event)"
               />
 
@@ -421,6 +422,7 @@
                 section="identity"
                 :errors="errors"
                 :email-state="emailChecks.stateOf"
+                own-email
                 @box-left="checkStudentBox('studentTeam.creator', forms.studentTeam.creator, $event)"
               />
 
@@ -906,7 +908,11 @@
                   required
                   wide
                   @blur="checkOwnBox('mentor.email')"
-                />
+                >
+                  <template #error>
+                    <EmailBoxError :error="errors['mentor.email']" :state="ownBoxState('mentor.email')" />
+                  </template>
+                </RegistrationTextField>
                 <EmailCheckNote
                   class="email-check-row"
                   :state="ownBoxState('mentor.email')"
@@ -1202,7 +1208,11 @@
                   required
                   wide
                   @blur="checkOwnBox('supervisor.email')"
-                />
+                >
+                  <template #error>
+                    <EmailBoxError :error="errors['supervisor.email']" :state="ownBoxState('supervisor.email')" />
+                  </template>
+                </RegistrationTextField>
                 <EmailCheckNote
                   class="email-check-row"
                   :state="ownBoxState('supervisor.email')"
@@ -1496,6 +1506,7 @@ import {
 } from '@/registration/useLocationOptions'
 import { useEmailPrecheck } from '@/registration/useEmailPrecheck'
 import EmailCheckProgress from '@/components/registration/EmailCheckProgress.vue'
+import EmailBoxError from '@/components/registration/EmailBoxError.vue'
 import EmailCheckNote from '@/components/registration/EmailCheckNote.vue'
 import { useEmailFieldChecks, type EmailBox, type StudentBoxField } from '@/registration/emailFieldCheck'
 import { studentRequestPrefixes } from '@/registration/productionRegistration'
@@ -2079,6 +2090,13 @@ const ownBoxes = {
 type OwnBox = keyof typeof ownBoxes
 const checkOwnBox = (path: OwnBox) => emailChecks.check(ownBoxes[path]())
 const ownBoxState = (path: OwnBox) => emailChecks.stateOf(path, ownBoxes[path]().email)
+// Someone registering themselves: their own email's box, by what they're registering as.
+const selfBoxes: Partial<Record<RegistrationJourney, () => EmailBox>> = {
+  student_individual: () => studentBox('studentIndividual.student', forms.studentIndividual.student, 'email'),
+  student_team: () => studentBox('studentTeam.creator', forms.studentTeam.creator, 'email'),
+  mentor: ownBoxes['mentor.email'],
+  supervisor: ownBoxes['supervisor.email'],
+}
 // The forms' value at a dotted path ("studentTeam.teammates.1"), if any.
 const valueAtPath = (root: unknown, path: string): unknown =>
   path.split('.').reduce<unknown>(
@@ -3647,6 +3665,10 @@ const submitRegistration = async () => {
         : result.fieldErrors || {}
       Object.assign(serverFieldErrors, fieldErrors)
       serverError.value = result.message
+      // Their own email refused only now (its check couldn't be done, or the
+      // account is newer): checked again, for whether they can sign in instead.
+      const selfBox = selfBoxes[journey.value]?.()
+      if (selfBox && fieldErrors[selfBox.field]) void emailChecks.recheck(selfBox)
       const errorStep = earliestRegistrationErrorStep(journey.value, Object.keys(fieldErrors))
       if (errorStep !== null) currentStep.value = Math.min(errorStep, steps.value.length - 1)
       if (journey.value === 'supervisor_csv') {
