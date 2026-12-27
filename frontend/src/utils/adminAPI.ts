@@ -17,6 +17,7 @@ import type { MentorImportRow } from './adminMentorCsv'
 import {
   systemEmailLogSchema,
   systemEmailUnseenSchema,
+  failedEmailChecksSchema,
   systemEmailMailApiSchema,
   type SystemEmailMailApi,
   systemEmailAlwaysOnSchema,
@@ -30,6 +31,7 @@ import {
 } from './systemEmail'
 import type {
   SystemEmailLogEntry,
+  FailedEmailChecks,
   SystemEmailPreview,
   SystemEmailPreviewPayload,
   SystemEmailTestSendPayload,
@@ -2180,6 +2182,9 @@ export const updateSystemEmailSettings = (enabled: boolean): Promise<SystemEmail
 
 export const fetchSystemEmailLog = (): Promise<SystemEmailLogEntry[]> =>
   adminGet<AdminEnvelope<unknown>>('/email-log/').then((env) => systemEmailLogSchema.parse(env.data))
+
+export const fetchFailedEmailChecks = (): Promise<FailedEmailChecks> =>
+  adminGet<AdminEnvelope<unknown>>('/email-log/email-checks/').then((env) => failedEmailChecksSchema.parse(env.data))
 
 export const fetchSystemEmailUnseenFailures = (): Promise<number> =>
   adminGet<AdminEnvelope<unknown>>('/email-log/unseen/').then((env) => systemEmailUnseenSchema.parse(env.data).unseen)

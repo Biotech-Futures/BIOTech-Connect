@@ -5,6 +5,7 @@ import AdminEmailsPage from '@/views/admin/AdminEmailsPage.vue'
 import ConfirmDialog from '@/components/admin/ConfirmDialog.vue'
 import EmailEditor from '@/components/admin/emails/EmailEditor.vue'
 import {
+  fetchFailedEmailChecks,
   fetchSystemEmailAlwaysOn,
   fetchSystemEmailLog,
   fetchSystemEmailMailApi,
@@ -25,6 +26,7 @@ import { formatShortDateTime, formatStatementTime } from '@/utils/date'
 import { appSelectLabels, appSelectText, pickAppSelect } from '@/__tests__/appSelect'
 
 vi.mock('@/utils/adminAPI', () => ({
+  fetchFailedEmailChecks: vi.fn(),
   fetchSystemEmailAlwaysOn: vi.fn(),
   fetchSystemEmailLog: vi.fn(),
   fetchSystemEmailMailApi: vi.fn(),
@@ -404,6 +406,40 @@ describe('AdminEmailsPage', () => {
       await flushPromises()
       return wrapper
     }
+
+    it('lists the email checks that failed, under All emails', async () => {
+      vi.mocked(fetchFailedEmailChecks).mockResolvedValue({
+        configured: true,
+        failures: [{ at: '2026-12-28T10:42:00Z', reason: 'The key was refused', key: 'Free' }]
+      })
+      const wrapper = await mountPage()
+      // Only among the failures, not where emails are edited.
+      expect(wrapper.find('[data-test="email-checks"]').exists()).toBe(false)
+      await wrapper.find('[data-test="emails-log"]').trigger('click')
+      await flushPromises()
+      const items = wrapper.findAll('.email-type-list__item').slice(0, 2).map((item) => item.text())
+      expect(items).toEqual(['All emails', 'QuickEmailVerification'])
+      // On All emails too, after the emails.
+      const panel = wrapper.get('[data-test="emails-log-panel"]')
+      expect(panel.text()).toContain('The key was refused')
+      expect(panel.text().indexOf('jin@seed.test')).toBeLessThan(panel.text().indexOf('The key was refused'))
+
+      await wrapper.get('[data-test="email-checks"]').trigger('click')
+      await flushPromises()
+      const row = wrapper.get('[data-test="email-check-log"] tbody tr')
+      expect(row.findAll('td').map((cell) => cell.text())).toEqual([
+        formatStatementTime('2026-12-28T10:42:00Z'), 'The key was refused', 'Free'
+      ])
+
+      // Back to the emails, then with no key set, and none failed.
+      await wrapper.get('[data-test="all-emails"]').trigger('click')
+      vi.mocked(fetchFailedEmailChecks).mockResolvedValue({ configured: false, failures: [] })
+      await wrapper.get('[data-test="email-checks"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="email-check-log"]').text()).toBe("No key is set, so emails aren't being checked.")
+      await wrapper.get('[data-test="all-emails"]').trigger('click')
+      expect(wrapper.find('[data-test="email-check-log"]').exists()).toBe(false)
+    })
 
     it('is a green button that swaps the editor for the log, and back', async () => {
       const wrapper = await mountPage()
