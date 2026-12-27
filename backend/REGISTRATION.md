@@ -40,6 +40,14 @@ invented. All new accounts remain pending, with no usable password or consent.
 Groups use main's auto-naming, student memberships, shared interests and
 supervisor-membership synchronization. Group interests are not copied into
 members' personal interests. Supervisor registrations retain main's detail lock.
+A student group (`student_team`) has no shared interests of its own: its form asks
+for them once, under the supervisor, and sends them as every member's own. A
+student joining by a code isn't asked: the server gives them the group's
+(`group_interests`: those of the student who made it).
+
+A student group's code is held while its creator registers until the challenge
+starts (Management > Challenge Start), or registration ends if that's later, and
+for 4 months at least. Changing either date moves the codes held.
 
 ## Session-protected management
 

@@ -1,6 +1,6 @@
 <template>
   <fieldset class="interest-selector" :aria-describedby="error ? `${id}-error` : undefined">
-    <legend>{{ label }} <span v-if="showRequired" class="required-mark" aria-hidden="true">*</span></legend>
+    <legend :class="{ 'sr-only': hideLabel }">{{ label }} <span v-if="showRequired" class="required-mark" aria-hidden="true">*</span></legend>
     <p v-if="description">{{ description }}</p>
     <div class="interest-selector__options">
       <label v-for="interest in options ?? INTEREST_CATEGORIES" :key="interest">
@@ -33,6 +33,8 @@ const props = withDefaults(
     id: string
     modelValue: string[]
     label?: string
+    /** Under a heading of its own already: only screen readers get the label. */
+    hideLabel?: boolean
     description?: string
     error?: string
     /** Whether its label has the * of a required field. */
@@ -45,6 +47,7 @@ const props = withDefaults(
   }>(),
   {
     label: 'Relevant interests',
+    hideLabel: false,
     description: undefined,
     error: undefined,
     showRequired: true,

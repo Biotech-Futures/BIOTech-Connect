@@ -125,6 +125,20 @@ class MultiStudentTests(MultiStudentSetup, TestCase):
         teacher = User.objects.get(email="teacher@example.com")
         self.assertEqual((teacher.account_status, teacher.has_usable_password()), (User.AccountStatus.ACTIVE, False))
 
+    def test_a_student_groups_interests_are_saved_for_every_member(self):
+        body = batch("student_team", 4)
+        body["payload"]["group"] = {}
+        for student in body["payload"]["students"]:
+            student["interests"] = ["Biotechnology", "Engineering"]
+        response = self.post_batch(body)
+        self.assertEqual(response.status_code, 201, response.data)
+        for student in body["payload"]["students"]:
+            with self.subTest(email=student["email"]):
+                saved = UserInterest.objects.filter(user__email=student["email"])
+                self.assertEqual(
+                    set(saved.values_list("interest__interest_desc", flat=True)), {"Biotechnology", "Engineering"},
+                )
+
     def test_group_interests_and_memberships_are_real_not_personal_interest_copies(self):
         body = batch("supervisor_group", 5)
         response = self.post_batch(body)

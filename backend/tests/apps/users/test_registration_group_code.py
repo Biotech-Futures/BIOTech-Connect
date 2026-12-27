@@ -2,14 +2,16 @@
 apart from the group's name, held for them so they can save it and share it
 with their teammates; the group takes it when it's registered."""
 from datetime import datetime, timedelta, timezone as dt_timezone
+from unittest.mock import patch
 
 from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.groups.models import GroupCodeReservation, GroupMembership, Groups
-from apps.users.models import RegistrationWindow, User
+from apps.groups.models import GroupCodeReservation, GroupInterest, GroupMembership, Groups
+from apps.management.models import ChallengeStart
+from apps.users.models import AreasOfInterest, RegistrationWindow, User, UserInterest
 from tests.apps.users.test_registration_multi_student import MultiStudentSetup, batch
 
 URL = "/api/v1/registration/group-code/"
@@ -67,6 +69,37 @@ class GroupCodeExpiryTests(TestCase):
         closes = timezone.now() + timedelta(days=200)
         RegistrationWindow.objects.create(year=self.year, closes_at=closes)
         self.assertEqual(self.hold().expires_at, closes)
+
+    def test_a_held_code_lasts_until_the_challenge_starts(self):
+        now = timezone.now()
+        RegistrationWindow.objects.create(year=self.year, closes_at=now + timedelta(days=150))
+        starts = now + timedelta(days=200)
+        ChallengeStart.objects.create(year=self.year, starts_at=starts)
+        self.assertEqual(self.hold().expires_at, starts)
+
+    def test_never_less_than_until_registration_closes(self):
+        now = timezone.now()
+        closes = now + timedelta(days=200)
+        RegistrationWindow.objects.create(year=self.year, closes_at=closes)
+        ChallengeStart.objects.create(year=self.year, starts_at=now + timedelta(days=150))
+        self.assertEqual(self.hold().expires_at, closes)
+
+    def test_a_held_code_moves_with_the_challenges_start(self):
+        RegistrationWindow.objects.create(year=self.year, closes_at=timezone.now() + timedelta(days=30))
+        held = self.hold()
+        starts = timezone.now() + timedelta(days=200)
+        staff = User.objects.create_user(
+            email="staff@example.com", password="a-good-password", is_staff=True, first_name="Staff", last_name="Member",
+        )
+        client = APIClient()
+        client.force_login(staff)
+        with patch("apps.management.views.challenge_start.challenge_start_problem", return_value=None):
+            response = client.put(
+                "/api/v1/management/challenge-start/", {"starts_at": starts.isoformat()}, format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        held.refresh_from_db()
+        self.assertEqual(held.expires_at, starts)
 
     def test_a_held_code_lasts_4_months_at_least(self):
         # As a registered group's is: even when registration closes sooner.
@@ -169,6 +202,33 @@ class JoinGroupTests(MultiStudentSetup, TestCase):
             GroupMembership.objects.filter(group=group, user__email="learner50@students.example.test").exists()
         )
         self.assertEqual(Groups.objects.count(), 1)
+
+    def test_a_student_joining_gets_the_groups_interests(self):
+        code = self.registered_group()
+        group = Groups.objects.get(code=code)
+        creator = GroupMembership.objects.filter(group=group).order_by("pk").first().user
+        UserInterest.objects.filter(user=creator).delete()
+        for name in ("Biotechnology", "Engineering"):
+            interest, _ = AreasOfInterest.objects.get_or_create(interest_desc=name)
+            UserInterest.objects.create(user=creator, interest=interest)
+        body = self.joiner(code)
+        # Any sent (an older page's) give way to the group's.
+        body["payload"]["students"][0]["interests"] = ["Space"]
+        self.assertEqual(self.post_batch(body).status_code, 201)
+        joined = UserInterest.objects.filter(user__email="learner50@students.example.test")
+        self.assertEqual(
+            set(joined.values_list("interest__interest_desc", flat=True)), {"Biotechnology", "Engineering"},
+        )
+
+    def test_a_student_joining_a_group_with_none_keeps_their_own(self):
+        code = self.registered_group()
+        UserInterest.objects.all().delete()
+        GroupInterest.objects.all().delete()
+        body = self.joiner(code)
+        body["payload"]["students"][0]["interests"] = ["Space"]
+        self.assertEqual(self.post_batch(body).status_code, 201)
+        joined = UserInterest.objects.filter(user__email="learner50@students.example.test")
+        self.assertEqual(list(joined.values_list("interest__interest_desc", flat=True)), ["Space"])
 
     def test_joining_inherits_the_groups_recorded_nomination(self):
         code = self.registered_group()

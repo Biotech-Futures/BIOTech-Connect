@@ -378,8 +378,9 @@ export const createStudent = (options: { deferGuardian?: boolean } = {}): Studen
   guardian: createGuardian(),
 })
 
-/** A group member left empty (their country aside, which starts filled in):
- *  not asked for, nor registered. Any of it given, all of it is asked for. */
+/** A group member left empty (their country and interests aside, which come
+ *  from the group's): not asked for, nor registered. Any of it given, all of
+ *  it is asked for. */
 export const isBlankStudent = (student: StudentDetails) =>
   ![
     student.firstName,
@@ -391,8 +392,7 @@ export const isBlankStudent = (student: StudentDetails) =>
     student.guardian.firstName,
     student.guardian.lastName,
     student.guardian.email,
-  ].some((value) => value.trim()) &&
-  !student.interests.length
+  ].some((value) => value.trim())
 
 /** Whether any of a nominated supervisor's details were given. */
 export const hasSupervisor = (supervisor: SupervisorDetails) =>

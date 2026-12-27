@@ -482,6 +482,28 @@ def registration_end(window):
     return window.closes_at or datetime(window.year + 1, 1, 1, tzinfo=dt_timezone.utc)
 
 
+def codes_held_until(window):
+    """Until when a code held for a student group lasts: until the challenge
+    starts (Management > Challenge Start), or until registration ends if
+    that's later or no start is set. 4 months at least (``hold_new``)."""
+    from apps.management.models import ChallengeStart
+
+    ends = registration_end(window)
+    starts_at = ChallengeStart.objects.filter(year=window.year).values_list("starts_at", flat=True).first()
+    return max(starts_at, ends) if starts_at else ends
+
+
+def move_held_codes(window) -> None:
+    """Codes held for student groups move with the dates they last until, once
+    either's changed: 4 months from being held at least."""
+    GroupCodeReservation.objects.filter(expires_at__gt=timezone.now()).update(
+        expires_at=Greatest(
+            Value(codes_held_until(window), output_field=DateTimeField()),
+            ExpressionWrapper(F("created_at") + GroupCodeReservation.HOLD, output_field=DateTimeField()),
+        ),
+    )
+
+
 def registers_after_close(user) -> bool:
     """Whether ``user`` can register students while registration is closed by
     its dates: an admin, or a supervisor an admin has let (Management >
@@ -725,6 +747,23 @@ def joinable_group(code, joining):
     return group
 
 
+def group_interests(group) -> list[str]:
+    """A group's Area(s) of Interest, for a student joining it: its shared
+    ones (a supervisor's group), else those of the student who made it, who
+    chose them for every member."""
+    shared = list(
+        GroupInterest.objects.filter(group=group).order_by("pk").values_list("interest__interest_desc", flat=True)
+    )
+    if shared:
+        return shared
+    first = GroupMembership.objects.filter(
+        group=group, left_at__isnull=True, membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
+    ).order_by("pk").values_list("user_id", flat=True).first()
+    return list(
+        UserInterest.objects.filter(user_id=first).order_by("pk").values_list("interest__interest_desc", flat=True)
+    )
+
+
 def student_count(group):
     return GroupMembership.objects.filter(
         group=group, left_at__isnull=True, membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
@@ -932,6 +971,8 @@ def _register(request):
             joining = joinable_group(join_code, len(students)) if join_code else None
             if joining:
                 supervisor = group_supervisor(joining)
+                # The group's interests are every member's.
+                students[0]["interests"] = group_interests(joining) or students[0]["interests"]
             errors, warnings, provenance = {}, [], []
             # Every address's email check on file, in one query for the submission:
             # the students', their guardians', and the supervisor a student named.
@@ -1143,8 +1184,8 @@ class RegistrationGroupCodeView(APIView):
 
     def post(self, request):
         try:
-            # Held until registration ends, so the code shared stays the group's.
-            held = GroupCodeReservation.hold_new(until=registration_end(current_window()))
+            # Held until the challenge starts, so the code shared stays the group's.
+            held = GroupCodeReservation.hold_new(until=codes_held_until(current_window()))
         except GroupCodeUnavailable as exc:
             raise RegistrationConflict(str(exc)) from exc
         return Response(
@@ -1281,16 +1322,7 @@ class RegistrationManagementView(APIView):
                 serializer = WindowInput(window, data=request.data, partial=True, context={"request": request})
                 serializer.is_valid(raise_exception=True)
                 serializer.save(updated_by=request.user, updated_at=timezone.now())
-                # Codes held for student groups last until registration ends,
-                # so they move with its end: 4 months from being held at least.
-                GroupCodeReservation.objects.filter(expires_at__gt=timezone.now()).update(
-                    expires_at=Greatest(
-                        Value(registration_end(serializer.instance), output_field=DateTimeField()),
-                        ExpressionWrapper(
-                            F("created_at") + GroupCodeReservation.HOLD, output_field=DateTimeField(),
-                        ),
-                    ),
-                )
+                move_held_codes(serializer.instance)
                 return Response({"window": serializer.data})
             if action == "invite":
                 try:

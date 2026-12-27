@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createRegistrationForms,
+  createStudent,
   parseRegistrationCsv,
   registrationCsvTemplate,
 } from '../registration'
@@ -108,6 +109,26 @@ describe('production registration normalization', () => {
       email: 'sam@example.com',
     })
     expect(request.payload).not.toHaveProperty('supervisorMode')
+  })
+
+  it("sends a student group's interests for every member registered, and none left empty", () => {
+    const forms = createRegistrationForms()
+    forms.studentTeam.creator.interests = ['Biomedical Innovations', 'Water & Energy Tech']
+    forms.studentTeam.teammates = [
+      // Any of their own, from an older draft, give way to the group's.
+      { ...createStudent(), firstName: 'Sam', lastName: 'Lee', email: 'sam@example.com', interests: ['Space & Astrobiology'] },
+      { ...createStudent(), interests: ['Space & Astrobiology'] },
+    ]
+    const { payload } = buildProductionRegistrationRequest(buildRegistrationRequest('student_team', forms))
+    const { students } = payload as { students: { interests: string[] }[] }
+    expect(students.map((student) => student.interests)).toEqual([
+      ['Biomedical Innovations', 'Water & Energy Tech'],
+      ['Biomedical Innovations', 'Water & Energy Tech'],
+    ])
+    // Joining one: the server gives them the group's.
+    forms.studentTeam.joinCode = '482913'
+    const joining = buildProductionRegistrationRequest(buildRegistrationRequest('student_team', forms))
+    expect(joining.payload).toHaveProperty('students.0.interests', [])
   })
 
   it('retains only included CSV records, original row numbers and manually chosen group interests', () => {

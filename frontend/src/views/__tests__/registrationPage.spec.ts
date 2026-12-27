@@ -663,8 +663,8 @@ describe('canonical registration intake', () => {
     for (const field of ['school', 'yearLevel', 'country', 'state']) {
       expect(wrapper.find(`#studentTeam-teammates-0-${field}`).exists()).toBe(true)
     }
-    // Every member's own Areas of Interest (optional), as Member 1's.
-    expect(wrapper.find('input[name="studentTeam-teammates-0-interests"]').exists()).toBe(true)
+    // Not their Areas of Interest: asked once, for the group.
+    expect(wrapper.find('input[name="studentTeam-teammates-0-interests"]').exists()).toBe(false)
 
     // Left empty, Member 2 isn't asked for (Member 1 may register alone).
     setup.validateCurrentStep()
@@ -957,7 +957,7 @@ describe('canonical registration intake', () => {
     const block = wrapper.get('.group-code')
     expect(block.get('.group-code__value').text()).toBe('482915')
     expect(block.text()).toContain('Save this code for future reference and share it with your teammates.')
-    expect(block.text()).toContain("It's held for you for 4 months.")
+    expect(block.text()).toContain("It's held for you until the challenge starts.")
     // Before the group's interests.
     const html = wrapper.html()
     expect(html.indexOf('group-code')).toBeLessThan(html.indexOf('Group members'))
@@ -1187,7 +1187,39 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).not.toContain('Choose one or more areas')
   })
 
-  it("shows Member 1's own interests, the group's on Group, and optional member guardian contact", async () => {
+  it("asks a group's interests once, for every member", async () => {
+    const wrapper = mountPage()
+    await clickButton(wrapper, 'Student')
+    await clickButton(wrapper, 'I have a group')
+    const setup = wrapper.vm as unknown as {
+      currentStep: number
+      validateCurrentStep: () => boolean
+      errors: Record<string, string>
+      forms: { studentTeam: { creator: { interests: string[] }; joinCode: string } }
+    }
+    setup.currentStep = 2
+    await wrapper.vm.$nextTick()
+    await clickButton(wrapper, 'Add member')
+    expect(wrapper.findAll('.interest-selector')).toHaveLength(1)
+    expect(wrapper.get('.interest-selector legend').text()).toBe("Group's Area(s) of Interest")
+    // Its heading is the section's, as Supervisor's is.
+    expect(wrapper.get('.interest-selector legend').classes()).toContain('sr-only')
+    const heading = wrapper.findAll('.section-divider').find((section) => section.text().includes("Group's Area(s)"))
+    expect(heading?.text()).toContain('These apply to every member of your group.')
+    await wrapper.get('input[name="studentTeam-creator-interests"][value="Water & Energy Tech"]').setValue(true)
+    expect(setup.forms.studentTeam.creator.interests).toEqual(['Water & Energy Tech'])
+    // Members left empty still aren't asked for.
+    setup.validateCurrentStep()
+    expect(Object.keys(setup.errors).filter((key) => key.includes('teammates'))).toEqual([])
+
+    // Joining by a code: the group's already.
+    setup.forms.studentTeam.joinCode = '482913'
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.interest-selector').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it("asks a group's interests under its supervisor, and optional member guardian contact", async () => {
     const wrapper = mountPage()
     await clickButton(wrapper, 'Student')
     await clickButton(wrapper, 'I have a group')
@@ -1203,11 +1235,9 @@ describe('canonical registration intake', () => {
     })
     setup.currentStep = 1
     await wrapper.vm.$nextTick()
-    // Member 1's own Areas of Interest, after their State; the group's are on Group.
-    expect(wrapper.get('.interest-selector legend').text()).toBe('Area(s) of Interest')
+    // The Areas of Interest are on Group.
+    expect(wrapper.find('.interest-selector').exists()).toBe(false)
     const html = wrapper.html()
-    expect(html.indexOf('studentTeam-creator-state')).toBeLessThan(html.indexOf('interest-selector'))
-    expect(wrapper.text()).not.toContain('Mutual Area(s) of Interest')
     // Their guardian on Your profile, after their profile; their supervisor on Group.
     expect(wrapper.text()).not.toContain("Enter your supervisor's name and email. These details are required. Your supervisor can be a teacher or a parent.")
     expect(wrapper.text()).not.toContain('Add guardian contact (optional)')
@@ -1220,15 +1250,17 @@ describe('canonical registration intake', () => {
     // Their gender, pronouns and photo between the two.
     const extras = ['gender', 'pronouns', 'profilePhoto'].map((field) => html.indexOf(`studentTeam-creator-${field}`))
     expect(extras).toEqual([...extras].sort((a, b) => a - b))
-    expect(html.indexOf('interest-selector')).toBeLessThan(extras[0]!)
+    expect(html.indexOf('studentTeam-creator-state')).toBeLessThan(extras[0]!)
     expect(extras[2]).toBeLessThan(html.indexOf('studentTeam-creator-guardian-firstName'))
     setup.currentStep = 2
     setup.maxReachedStep = 2
     await wrapper.vm.$nextTick()
-    // The supervisor before Member 1, and no shared interests.
+    // The supervisor, the group's interests, then Member 1.
     expect(wrapper.text()).toContain("Enter your supervisor's name and email. These details are required. Your supervisor can be a teacher or a parent.")
-    expect(wrapper.text()).not.toContain('Mutual Areas of Interest')
+    expect(wrapper.text()).toContain('These apply to every member of your group.')
     const group = wrapper.html()
+    expect(group.indexOf('student-team-supervisor-email')).toBeLessThan(group.indexOf('interest-selector'))
+    expect(group.indexOf('interest-selector')).toBeLessThan(group.indexOf('Group members'))
     expect(group.indexOf('student-team-supervisor-first')).toBeLessThan(
       group.indexOf('Group members'),
     )

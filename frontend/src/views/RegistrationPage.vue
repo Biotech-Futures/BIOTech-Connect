@@ -491,7 +491,7 @@
                           {{ groupCodeCopied ? 'Copied' : 'Copy' }}
                         </button>
                       </div>
-                      <p>It's held for you for 4 months.</p>
+                      <p>It's held for you until the challenge starts.</p>
                     </template>
                     <p v-else>
                       {{
@@ -536,6 +536,20 @@
                       :state="ownBoxState('studentTeam.supervisor.email')"
                     />
                   </div>
+                  <!-- Asked once for the group: Member 1's, sent for every
+                       member (productionRegistration). -->
+                  <div class="section-divider">
+                    <h3>Group's Area(s) of Interest</h3>
+                    <p>These apply to every member of your group.</p>
+                  </div>
+                  <RegistrationInterestSelector
+                    id="studentTeam-creator-interests"
+                    v-model="forms.studentTeam.creator.interests"
+                    label="Group's Area(s) of Interest"
+                    hide-label
+                    :show-required="false"
+                    :error="errors['studentTeam.creator.interests']"
+                  />
                   <!-- Its members: Member 1 (the student), then the others. -->
                   <div class="section-divider">
                     <h3>Group members</h3>
@@ -579,6 +593,7 @@
                       v-model:student="forms.studentTeam.teammates[index]"
                       :prefix="`studentTeam.teammates.${index}`"
                       section="teammate"
+                      :show-interests="false"
                       :errors="errors"
                       :school-suggestions="teamSchoolsBesides(index)"
                       :region-suggestions="teamRegionsBesides(index)"
@@ -595,6 +610,7 @@
                   v-model:student="forms.studentTeam.creator"
                   prefix="studentTeam.creator"
                   section="profile"
+                  :show-interests="false"
                   registrant
                   :preview-url="photoPreviews['studentTeam.creator']"
                   @photo-selected="handlePhoto(forms.studentTeam.creator, 'studentTeam.creator', $event)"
@@ -1744,7 +1760,7 @@ const journeyOptions: JourneyOption[] = [
       {
         label: 'Your profile',
         title: 'Complete your own details first',
-        description: 'Add your school, location, interests, profile and guardian contact.',
+        description: 'Add your school, location, profile and guardian contact.',
       },
       {
         label: 'Group',
@@ -2767,7 +2783,7 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
           items: [
             {
               label: 'Group code',
-              // Held for 4 months, while registering as once registered.
+              // Held until the challenge starts, while registering as once registered.
               value: success.value?.groupCode || forms.studentTeam.groupCode || 'Given once you register',
               // To copy, once there is one.
               copy: success.value?.groupCode || forms.studentTeam.groupCode || undefined,

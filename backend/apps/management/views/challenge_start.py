@@ -55,4 +55,8 @@ class ChallengeStartView(APIView):
         row.updated_by = request.user
         row.updated_at = timezone.now()
         row.save()
+        # Codes held for student groups last until it starts.
+        from apps.users.registration_intake import current_window, move_held_codes
+
+        move_held_codes(current_window())
         return Response(_state(row))

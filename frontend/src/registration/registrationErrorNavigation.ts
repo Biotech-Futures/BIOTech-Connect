@@ -13,9 +13,10 @@ const fieldStepPatterns: Record<RegistrationIntakeJourney, Array<[RegExp, number
   student_team: [
     [/^studentTeam\.creator\.(firstName|lastName|email|emailConfirm)$/, 0],
     [
-      /^studentTeam\.creator\.(school|yearLevel|country|state|interests|pronouns|pronounsOther|gender|genderOther|profilePhoto)$/,
+      /^studentTeam\.creator\.(school|yearLevel|country|state|pronouns|pronounsOther|gender|genderOther|profilePhoto)$/,
       1,
     ],
+    [/^studentTeam\.creator\.interests(\.|$)/, 2],
     [/^studentTeam\.supervisor(\.|$)/, 2],
     [/^studentTeam\.creator\.(guardian|guardianDeferred)(\.|$)/, 1],
     [/^studentTeam\.(teammates|size|joinCode)(\.|$)/, 2],

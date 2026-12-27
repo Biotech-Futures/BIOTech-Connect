@@ -151,11 +151,15 @@ export const buildProductionRegistrationRequest = (
       case 'student_individual':
         return [request.payload.student]
       case 'student_team':
-        // Member 1's own Areas of Interest go with them; the group's are its own.
+        // The group's Areas of Interest, asked once, go with every member;
+        // joining it, they come from the group (on the server).
         // Joining a group registers only them; teammates left empty aren't.
         return [
-          request.payload.creator,
-          ...registeredTeammates(request).map((index) => request.payload.teammates[index]!),
+          joiningGroup(request) ? { ...request.payload.creator, interests: [] } : request.payload.creator,
+          ...registeredTeammates(request).map((index) => ({
+            ...request.payload.teammates[index]!,
+            interests: [...request.payload.creator.interests],
+          })),
         ]
       case 'supervisor_individual':
         return [
