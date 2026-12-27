@@ -1062,9 +1062,16 @@ class MeSerializer(UserSerializer):
 
     isAdmin = serializers.SerializerMethodField()
     isSupport = serializers.SerializerMethodField()
+    # Whether the Set password page asks for their gender (not the answer).
+    needs_gender = serializers.SerializerMethodField()
 
     class Meta(UserSerializer.Meta):
-        fields = list(UserSerializer.Meta.fields) + ["isAdmin", "isSupport"]
+        fields = list(UserSerializer.Meta.fields) + ["isAdmin", "isSupport", "needs_gender"]
+
+    def get_needs_gender(self, obj) -> bool:
+        from .gender import needs_gender
+
+        return needs_gender(obj)
 
     def get_isAdmin(self, obj) -> bool:
         from apps.common.rbac import is_admin

@@ -356,6 +356,10 @@
                 v-model:student="forms.studentIndividual.student"
                 prefix="studentIndividual.student"
                 section="profile"
+                registrant
+                :preview-url="photoPreviews['studentIndividual.student']"
+                @photo-selected="handlePhoto(forms.studentIndividual.student, 'studentIndividual.student', $event)"
+                @remove-photo="removePhoto(forms.studentIndividual.student, 'studentIndividual.student')"
                 :errors="errors"
                 :email-state="emailChecks.stateOf"
                 @box-left="checkStudentBox('studentIndividual.student', forms.studentIndividual.student, $event)"
@@ -578,6 +582,10 @@
                   v-model:student="forms.studentTeam.creator"
                   prefix="studentTeam.creator"
                   section="profile"
+                  registrant
+                  :preview-url="photoPreviews['studentTeam.creator']"
+                  @photo-selected="handlePhoto(forms.studentTeam.creator, 'studentTeam.creator', $event)"
+                  @remove-photo="removePhoto(forms.studentTeam.creator, 'studentTeam.creator')"
                   :errors="errors"
                   :email-state="emailChecks.stateOf"
                   @box-left="checkStudentBox('studentTeam.creator', forms.studentTeam.creator, $event)"
@@ -1054,6 +1062,18 @@
                     />
                   </div>
                 </template>
+
+                <RegistrationProfileExtras
+                  v-model:pronouns="forms.mentor.pronouns"
+                  v-model:pronouns-other="forms.mentor.pronounsOther"
+                  v-model:gender="forms.mentor.gender"
+                  v-model:gender-other="forms.mentor.genderOther"
+                  prefix="mentor"
+                  :errors="errors"
+                  :preview-url="photoPreviews['mentor']"
+                  @photo-selected="handlePhoto(forms.mentor, 'mentor', $event)"
+                  @remove-photo="removePhoto(forms.mentor, 'mentor')"
+                />
               </div>
 
               <div v-else-if="currentStep === 2" class="step-stack">
@@ -1258,6 +1278,19 @@
                   :optional="!isAustralia(forms.supervisor.country)"
                 />
               </div>
+              <RegistrationProfileExtras
+                v-if="currentStep === 1"
+                v-model:pronouns="forms.supervisor.pronouns"
+                v-model:pronouns-other="forms.supervisor.pronounsOther"
+                v-model:gender="forms.supervisor.gender"
+                v-model:gender-other="forms.supervisor.genderOther"
+                class="supervisor-extras"
+                prefix="supervisor"
+                :errors="errors"
+                :preview-url="photoPreviews['supervisor']"
+                @photo-selected="handlePhoto(forms.supervisor, 'supervisor', $event)"
+                @remove-photo="removePhoto(forms.supervisor, 'supervisor')"
+              />
             </template>
 
             <div v-if="isReviewStep" class="review-step">
@@ -1474,7 +1507,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, nextTick, reactive, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { RouterLink, useRouter } from 'vue-router'
 
@@ -1486,6 +1519,9 @@ import MentorCapacityPills from '@/components/MentorCapacityPills.vue'
 import { fetchRegistrationSupervisors, type RegistrationSupervisor } from '@/utils/managementAPI'
 import RegistrationStudentEditor from '@/components/registration/RegistrationStudentEditor.vue'
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
+import RegistrationProfileExtras from '@/components/registration/RegistrationProfileExtras.vue'
+import { GENDER_OTHER, genderErrors } from '@/utils/gender'
+import { isProfilePhoto, PROFILE_PHOTO_PROBLEM } from '@/utils/profilePhoto'
 import SignaturePad from '@/components/consent/SignaturePad.vue'
 import { POLICIES_URL, SUPPORT_EMAIL } from '@/constants/brand'
 import { loadRegistrationOpen, useRegistrationOpen } from '@/composables/useRegistrationOpen'
@@ -1544,6 +1580,7 @@ import {
   supervisorSummary,
   UNIVERSITY_STUDENTS,
   wwccFor,
+  type AboutYou,
   type CsvCategory,
   type CsvHeader,
   type CsvRow,
@@ -1556,6 +1593,9 @@ import {
 } from '@/registration/registration'
 import { isXlsx, sheetAsCsv, templateSheet } from '@/registration/registrationSheet'
 import { holdRegistrationPassword, REGISTRATION_PASSWORD_PATH } from '@/registration/registrationPassword'
+
+/** Whose photo: a student's, mentor's or supervisor's registering themselves. */
+type PhotoHolder = Pick<AboutYou, 'profilePhoto'>
 
 interface StepDefinition {
   label: string
@@ -1805,7 +1845,7 @@ const journeyOptions: JourneyOption[] = [
       {
         label: 'School & profile',
         title: 'Your school and profile',
-        description: 'The school your students attend.',
+        description: 'The school your students attend, and a little about you.',
       },
       {
         label: 'Review',
@@ -2019,6 +2059,8 @@ const errors = computed<Record<string, string>>(() => ({
 const csvFileErrors = ref<string[]>([])
 const editingCsvRowNumber = ref<number | null>(null)
 const csvEditorHeadingRef = ref<HTMLElement | null>(null)
+const photoPreviews = reactive<Record<string, string>>({})
+const photoFiles = new WeakMap<PhotoHolder, File>()
 let submissionKey = ''
 let submissionSignature = ''
 const serverError = ref('')
@@ -2627,6 +2669,13 @@ const reviewSections = computed<ReviewSection[]>(() =>
     : journeyReviewSections.value,
 )
 
+// Their gender, and their pronouns if they gave them.
+const aboutYouRows = (about: AboutYou) => {
+  const pronouns = about.pronouns === 'Other' ? about.pronounsOther.trim() : about.pronouns
+  const gender = about.gender === GENDER_OTHER ? about.genderOther.trim() : about.gender
+  return [{ label: 'Gender', value: gender }, ...(pronouns ? [{ label: 'Pronouns', value: pronouns }] : [])]
+}
+
 const journeyReviewSections = computed<ReviewSection[]>(() => {
   switch (journey.value) {
     case 'student_individual': {
@@ -2645,6 +2694,7 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
             { label: 'Country', value: form.student.country },
             { label: stateLabel(), value: form.student.state },
             { label: 'Interests', value: interestSummary(form.student.interests) },
+            ...aboutYouRows(form.student),
           ],
         },
         {
@@ -2686,6 +2736,7 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
               { label: 'Guardian', value: guardianName(forms.studentTeam.creator.guardian) },
             ],
           },
+          { title: 'About you', items: aboutYouRows(forms.studentTeam.creator) },
         ]
       return [
         {
@@ -2722,6 +2773,7 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
             ),
           ],
         },
+        { title: 'About you', items: aboutYouRows(forms.studentTeam.creator) },
       ]
     case 'supervisor_individual':
       if (forms.supervisorIndividual.extraStudents.length) {
@@ -2796,6 +2848,7 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
             { label: 'Email', value: forms.mentor.email },
             { label: 'Country', value: forms.mentor.country },
             { label: stateLabel(), value: forms.mentor.state },
+            ...aboutYouRows(forms.mentor),
           ],
         },
         {
@@ -2870,6 +2923,7 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
           items: [
             { label: 'Name', value: `${forms.supervisor.firstName} ${forms.supervisor.lastName}` },
             { label: 'Email', value: forms.supervisor.email },
+            ...aboutYouRows(forms.supervisor),
           ],
         },
         {
@@ -2942,6 +2996,13 @@ const validateStudentProfile = (student: StudentDetails, prefix: string) => {
     requireValue(`${prefix}.state`, student.state, 'Enter the Australian state or territory.')
 }
 
+// Someone registering themselves: their gender, and their pronouns only when
+// they chose to type their own.
+const validateAboutYou = (about: AboutYou, prefix: string) => {
+  if (about.pronouns === 'Other') requireValue(`${prefix}.pronounsOther`, about.pronounsOther, 'Enter your pronouns.')
+  for (const [field, message] of Object.entries(genderErrors(about))) clientErrors[`${prefix}.${field}`] = message
+}
+
 // A guardian is their name and email, as on the Guardian Details form.
 const validateGuardian = (student: StudentDetails, prefix: string, canDefer = true) => {
   if (canDefer && student.guardianDeferred) return
@@ -2978,8 +3039,10 @@ const validateCurrentStep = () => {
   if (journey.value === 'student_individual') {
     if (step === 0)
       validateStudentIdentity(forms.studentIndividual.student, 'studentIndividual.student')
-    if (step === 1)
+    if (step === 1) {
       validateStudentProfile(forms.studentIndividual.student, 'studentIndividual.student')
+      validateAboutYou(forms.studentIndividual.student, 'studentIndividual.student')
+    }
     if (step === 2) {
       validateSupervisor(forms.studentIndividual.supervisor, 'studentIndividual.supervisor')
       validateGuardian(forms.studentIndividual.student, 'studentIndividual.student', false)
@@ -2988,6 +3051,7 @@ const validateCurrentStep = () => {
     if (step === 0) validateStudentIdentity(forms.studentTeam.creator, 'studentTeam.creator')
     if (step === 1) {
       validateStudentProfile(forms.studentTeam.creator, 'studentTeam.creator')
+      validateAboutYou(forms.studentTeam.creator, 'studentTeam.creator')
       validateGuardian(forms.studentTeam.creator, 'studentTeam.creator', false)
     }
     if (step === 2 && joiningGroup.value) {
@@ -3057,6 +3121,7 @@ const validateCurrentStep = () => {
       requireValue('supervisor.country', forms.supervisor.country, 'Enter your country.')
       if (isAustralia(forms.supervisor.country))
         requireValue('supervisor.state', forms.supervisor.state, 'Enter your state.')
+      validateAboutYou(forms.supervisor, 'supervisor')
     }
   } else if (journey.value === 'mentor') {
     if (step === 0) {
@@ -3069,6 +3134,7 @@ const validateCurrentStep = () => {
     }
     if (step === 1) {
       requireValue('mentor.affiliation', forms.mentor.affiliation, 'Select your affiliation.')
+      validateAboutYou(forms.mentor, 'mentor')
       if (forms.mentor.affiliation === 'industry') {
         requireValue('mentor.company', forms.mentor.company, 'Enter your company or organisation.')
       } else if (forms.mentor.affiliation) {
@@ -3426,6 +3492,50 @@ const reindexStudentErrors = (prefix: string, removedIndex: number) => {
   reindexErrorMap(serverFieldErrors, prefix, removedIndex)
 }
 
+const handlePhoto = (holder: PhotoHolder, prefix: string, file: File) => {
+  removePhoto(holder, prefix)
+  if (!isProfilePhoto(file)) {
+    clientErrors[`${prefix}.profilePhoto`] = PROFILE_PHOTO_PROBLEM
+    return
+  }
+  photoPreviews[prefix] = URL.createObjectURL(file)
+  holder.profilePhoto = { name: file.name, type: file.type, size: file.size }
+  photoFiles.set(holder, file)
+}
+
+const removePhoto = (holder: PhotoHolder, prefix: string) => {
+  if (photoPreviews[prefix]) URL.revokeObjectURL(photoPreviews[prefix])
+  delete photoPreviews[prefix]
+  delete clientErrors[`${prefix}.profilePhoto`]
+  delete serverFieldErrors[`${prefix}.profilePhoto`]
+  holder.profilePhoto = null
+  photoFiles.delete(holder)
+  // Another photo is another registration, though the details are the same.
+  submissionKey = ''
+}
+
+const clearPhotoPreviews = () => {
+  Object.values(photoPreviews).forEach((url) => URL.revokeObjectURL(url))
+  Object.keys(photoPreviews).forEach((key) => delete photoPreviews[key])
+}
+onBeforeUnmount(clearPhotoPreviews)
+
+// The photo of whoever is registering themselves, if they chose one.
+const chosenPhoto = (): Record<string, File> => {
+  const [holder, prefix] =
+    journey.value === 'student_individual'
+      ? ([forms.studentIndividual.student, 'studentIndividual.student'] as const)
+      : journey.value === 'student_team'
+        ? ([forms.studentTeam.creator, 'studentTeam.creator'] as const)
+        : journey.value === 'supervisor'
+          ? ([forms.supervisor, 'supervisor'] as const)
+          : journey.value === 'mentor'
+            ? ([forms.mentor, 'mentor'] as const)
+            : [null, '']
+  const file = holder && photoFiles.get(holder)
+  return file ? { [prefix]: file } : {}
+}
+
 const handleCsvUpload = async (event: Event) => {
   const file = (event.target as HTMLInputElement).files?.[0]
   clearCsvServerErrors()
@@ -3635,7 +3745,9 @@ const submitRegistration = async () => {
       overrides: warningOverrides.value,
       supervisorEmail: supervisorEmail || undefined,
     })
+    const attachments = chosenPhoto()
     const result = await registrationGateway.submit(request, {
+      ...(Object.keys(attachments).length ? { attachments } : {}),
       invitationToken: invitationToken.value,
       idempotencyKey: submissionKey,
       overrides: warningOverrides.value,
@@ -3723,6 +3835,7 @@ const resetRegistration = () => {
   registeredNote.value = ''
   submissionKey = ''
   submissionSignature = ''
+  clearPhotoPreviews()
   Object.assign(forms, createRegistrationForms())
   journey.value = null
   selectedRole.value = isSupervisorMode.value ? 'supervisor' : null
@@ -5031,6 +5144,11 @@ dd {
 .review-step {
   display: grid;
   gap: 32px;
+}
+
+/* A supervisor's gender, pronouns and photo, below their school and where it is. */
+.supervisor-extras {
+  margin-top: 30px;
 }
 
 /* The policies to agree to: a line of its own above Submit registration. */

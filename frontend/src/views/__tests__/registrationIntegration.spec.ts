@@ -106,6 +106,7 @@ const prepareStudent = async (wrapper: VueWrapper) => {
     country: 'Australia',
     state: 'NSW',
     interests: ['Biomedical Innovations'],
+    gender: 'Non-binary',
   })
   Object.assign(setup.forms.studentIndividual.student.guardian, {
     firstName: 'Taylor',
@@ -142,6 +143,7 @@ const prepareMentor = async (wrapper: VueWrapper) => {
     wwccNumber: 'WWC0012345E',
     indigenous: 'no',
     languages: ['English'],
+    gender: 'Prefer not to answer',
   })
   await wrapper.vm.$nextTick()
   // Signed on Review, as the box there would.
@@ -241,9 +243,8 @@ describe('registration gateway UI integration', () => {
         source: { method: 'student_individual' },
       },
     })
-    // No pronouns or photo: the page no longer asks for them.
-    expect(JSON.parse(serialized).payload.students[0]).not.toHaveProperty('pronouns')
-    expect(JSON.parse(serialized).payload.students[0]).not.toHaveProperty('profilePhoto')
+    // Their gender, with the pronouns and photo they didn't give.
+    expect(JSON.parse(serialized).payload.students[0]).toMatchObject({ pronouns: '', gender: 'Non-binary', profilePhoto: null })
     wrapper.unmount()
   })
 

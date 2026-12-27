@@ -6,13 +6,15 @@ teammate, their supervisor or an admin) is emailed a link with one instead
 (``emailed_password_url``), in their registration email.
 
 - ``GET /api/v1/registration/password/?token=``: whether the page asks for
-  their parent or guardian too, ``{needsGuardian, guardian, needsPolicies}``
+  their parent or guardian too, ``{needsGuardian, guardian, needsPolicies, needsGender}``
   (``guardian``: what's on file). A student registered without all their
   guardian's details gives them with their password, as at first sign-in;
   and someone registered by others agrees to the policies
-  (``needs_policies``).
+  (``needs_policies``) and gives their gender (``gender.needs_gender``), with
+  their pronouns if they like. The page adds a photo once they're signed in.
 - ``POST /api/v1/registration/password/`` ``{token, password, guardian?,
-  policiesAgreed?}``: checks the policies are agreed to when asked, saves the
+  policiesAgreed?, gender?, genderOther?, pronouns?, pronounsOther?}``: checks the policies are agreed
+  to and their gender's given when asked, saves the
   guardian if they're asked for (``save_own_guardian``: emailed the consent
   form), then sets the account's first password (and when they agreed), as the
   first-sign-in page does (``SetPasswordView``), and signs them in, answering
@@ -46,6 +48,7 @@ from apps.common.pii import email_log_tag
 from apps.common.rbac import is_admin, user_has_role
 from apps.common.role_names import ROLE_MENTOR, ROLE_STUDENT, ROLE_SUPERVISOR
 
+from .gender import needs_gender, require_about_you
 from .models import RegistrationSubmission, StudentProfile, User
 
 logger = logging.getLogger(__name__)
@@ -171,6 +174,7 @@ class RegistrationPasswordView(APIView):
         guardian = _guardian_on_file(user)
         return Response({
             "needsGuardian": guardian is not None, "guardian": guardian, "needsPolicies": needs_policies(user),
+            "needsGender": needs_gender(user),
         })
 
     def post(self, request):
@@ -181,6 +185,7 @@ class RegistrationPasswordView(APIView):
         if len(password) < 8:
             raise serializers.ValidationError({"password": ["Password must be at least 8 characters."]})
         agreeing = require_policies_agreed(user, request.data)
+        answered = require_about_you(user, request.data)
         # Their guardian first, as at first sign-in: refused, no password is set.
         if _guardian_on_file(user) is not None:
             from .views import save_own_guardian
@@ -188,7 +193,7 @@ class RegistrationPasswordView(APIView):
             guardian = request.data.get("guardian")
             save_own_guardian(user, guardian if isinstance(guardian, dict) else {})
         user.set_password(password)
-        fields = ["password"]
+        fields = ["password", *answered]
         if agreeing:
             user.policies_agreed_at = timezone.now()
             fields.append("policies_agreed_at")

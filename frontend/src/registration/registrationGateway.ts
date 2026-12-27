@@ -99,6 +99,8 @@ export type RegistrationGatewayResult =
     }
 
 export interface RegistrationSubmitOptions {
+  /** Photos to send with it, by whose they are: the form's path to them. */
+  attachments?: Record<string, File>
   invitationToken?: string
   idempotencyKey?: string
   overrides?: Record<string, boolean>

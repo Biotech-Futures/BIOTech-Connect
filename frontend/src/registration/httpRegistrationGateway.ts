@@ -253,7 +253,7 @@ export const createHttpRegistrationGateway = ({
       }
     }
 
-    let body: string
+    let body: string | FormData
     const headers = buildSessionHeaders({
       includeCSRF: true,
       csrfApiBaseUrl,
@@ -273,6 +273,24 @@ export const createHttpRegistrationGateway = ({
           options.supervisorEmail.trim()
       }
       body = JSON.stringify(production)
+      const attachments = Object.entries(options.attachments ?? {})
+      if (attachments.length) {
+        const multipart = new FormData()
+        multipart.append('request', body)
+        for (const [prefix, file] of attachments) {
+          // A mentor or supervisor registering themselves: their own photo.
+          if ((request.journey === 'mentor' || request.journey === 'supervisor') && prefix === request.journey) {
+            multipart.append(prefix, file)
+            continue
+          }
+          const index = studentRequestPrefixes(request).indexOf(prefix)
+          if (index < 0) throw new Error('Invalid registration photo field.')
+          multipart.append(`students.${index}`, file)
+        }
+        // The browser writes its own, with the parts' boundary.
+        headers.delete('Content-Type')
+        body = multipart
+      }
     } catch (error) {
       return {
         ok: false,

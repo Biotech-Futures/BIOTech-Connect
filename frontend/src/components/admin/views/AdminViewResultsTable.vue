@@ -43,6 +43,9 @@
     <template #cell-pronouns="{ row }">
       {{ toRow(row).pronouns || '—' }}
     </template>
+    <template #cell-gender="{ row }">
+      {{ toRow(row).gender || '—' }}
+    </template>
     <template #cell-mentor_group_capacity="{ row }">
       {{ toRow(row).mentorGroupCapacity ?? '—' }}
     </template>

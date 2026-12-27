@@ -1,3 +1,4 @@
+import type { AboutYouAnswers } from '@/registration/registration'
 import { defineStore } from 'pinia'
 
 import { buildSessionHeaders, ensureCsrfCookie, resetCsrfToken, setCsrfToken } from '@/utils/csrf'
@@ -34,6 +35,8 @@ interface User {
   pg_email?: string | null
   /** When they agreed to the BIOTech Futures policies; null until they have. */
   policies_agreed_at?: string | null
+  /** Their gender isn't on file: asked with a first password. Never the answer. */
+  needs_gender?: boolean
   year_lvl?: string | null
   school_name?: string | null
   join_perm?: boolean | null
@@ -315,8 +318,9 @@ export const useAuthStore = defineStore('auth', {
     },
 
     /** ``policiesAgreed``: someone registered by others, agreeing to the
-     *  BIOTech Futures policies with it (the server asks them to). */
-    async setInitialPassword(password: string, policiesAgreed = false) {
+     *  BIOTech Futures policies with it (the server asks them to), and
+     *  ``aboutYou`` their gender and pronouns, asked likewise. */
+    async setInitialPassword(password: string, policiesAgreed = false, aboutYou?: AboutYouAnswers) {
       const csrfReady = await ensureCsrfCookie(API_BASE_URL)
       if (!csrfReady) {
         throw new Error('Could not initialize a secure session. Please refresh and try again.')
@@ -330,7 +334,7 @@ export const useAuthStore = defineStore('auth', {
         headers: buildSessionHeaders({
           includeCSRF: true
         }),
-        body: JSON.stringify(policiesAgreed ? { password, policiesAgreed } : { password })
+        body: JSON.stringify({ password, ...(policiesAgreed ? { policiesAgreed } : {}), ...aboutYou })
       })
 
       const data = await parseResponseJson(response)

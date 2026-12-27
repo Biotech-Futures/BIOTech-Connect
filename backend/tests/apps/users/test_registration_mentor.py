@@ -23,6 +23,7 @@ LOCMEM = "django.core.mail.backends.locmem.EmailBackend"
 def mentor_body(**changes):
     mentor = {
         "firstName": "Jordan", "lastName": "Ng", "email": "Jordan.Ng@uni.example.test",
+        "gender": "Non-binary", "genderOther": "",
         "country": "Australia", "state": "NSW",
         "affiliation": "postgraduate", "institution": "University of Sydney", "company": "",
         "universityYear": "2", "fieldOfStudy": "Bioengineering",

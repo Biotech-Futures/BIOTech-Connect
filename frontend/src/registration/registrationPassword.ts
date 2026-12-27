@@ -12,6 +12,7 @@
  * details, they give those too (GET registration/password/ says so).
  */
 import { apiErrorFromResponse } from '@/utils/apiError'
+import type { AboutYouAnswers } from '@/registration/registration'
 import { buildSessionHeaders, resetCsrfToken, setCsrfToken } from '@/utils/csrf'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
@@ -67,6 +68,8 @@ export interface RegistrationPasswordCheck {
   guardian: RegistrationGuardian | null
   /** Registered by others: they agree to the BIOTech Futures policies here. */
   needsPolicies: boolean
+  /** Registered by others, who aren't asked their gender: they give it here. */
+  needsGender: boolean
 }
 
 /** Whether the token still works, and whether they give their guardian too. */
@@ -78,16 +81,18 @@ export async function checkRegistrationPassword(token: string): Promise<Registra
     needsGuardian: data?.needsGuardian === true,
     guardian: data?.guardian ?? null,
     needsPolicies: data?.needsPolicies === true,
+    needsGender: data?.needsGender === true,
   }
 }
 
-/** Set their password (with their guardian, and agreeing to the policies,
- *  when asked): whether they're signed in by it. */
+/** Set their password (with their guardian, agreeing to the policies, and
+ *  their gender and pronouns, when asked): whether they're signed in by it. */
 export async function setRegistrationPassword(
   token: string,
   password: string,
   guardian?: RegistrationGuardian,
   policiesAgreed = false,
+  aboutYou?: AboutYouAnswers,
 ): Promise<boolean> {
   const response = await fetch(ENDPOINT, {
     method: 'POST',
@@ -98,6 +103,7 @@ export async function setRegistrationPassword(
       password,
       ...(guardian ? { guardian } : {}),
       ...(policiesAgreed ? { policiesAgreed } : {}),
+      ...aboutYou,
     }),
   })
   if (!response.ok) throw await apiErrorFromResponse(response, 'Could not set your password. Please try again.')

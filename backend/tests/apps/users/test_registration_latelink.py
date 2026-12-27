@@ -39,7 +39,8 @@ def request_body():
                 "firstName": "Jordan", "lastName": "Lee", "email": "jordan.lee@example.com",
                 "school": "Example High", "yearLevel": "10", "country": "Australia", "state": "NSW",
                 "interests": ["Biotechnology", "Engineering"], "pronouns": "they/them",
-                "pronounsOther": "", "profilePhoto": None, "guardianDeferred": False,
+                "pronounsOther": "", "gender": "Non-binary", "genderOther": "",
+                "profilePhoto": None, "guardianDeferred": False,
                 "guardian": {
                     "firstName": "Taylor", "lastName": "Lee", "email": "guardian@example.com",
                     "phone": "+61 400 000 000", "relationship": "Parent", "relationshipOther": "",

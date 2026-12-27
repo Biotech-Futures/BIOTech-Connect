@@ -1,5 +1,5 @@
-// Pronouns: a listed choice, or Other with their own words. Registering no
-// longer asks for them; used where a user's pronouns are edited later.
+// Pronouns: a listed choice, or Other with their own words. Optional, when
+// registering and where they're edited later.
 export const PRONOUN_OPTIONS = ['She/her', 'He/him', 'They/them', 'Other'] as const
 
 /** The choices. None saved shows as Not set, emptied again with the box's ×. */

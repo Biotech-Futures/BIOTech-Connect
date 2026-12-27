@@ -52,6 +52,7 @@ const prepareStudent = async (wrapper: VueWrapper) => {
     country: 'Australia',
     state: 'NSW',
     interests: ['Biomedical Innovations'],
+    gender: 'Non-binary',
   })
   Object.assign(setup.forms.studentIndividual.student.guardian, {
     firstName: 'Taylor',

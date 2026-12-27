@@ -24,6 +24,14 @@
           <RouterLink to="/login" class="btn btn-primary primary-action">Return to sign in</RouterLink>
         </template>
 
+        <!-- Their password was set, and only their photo wasn't. -->
+        <template v-else-if="photoNotSaved">
+          <p class="page-copy" role="alert">
+            Your password is set, but your photo couldn't be uploaded. You can add it on your profile.
+          </p>
+          <RouterLink to="/profile" class="btn btn-primary primary-action">Go to your profile</RouterLink>
+        </template>
+
         <template v-else>
           <!-- A student registered by someone else, without their guardian's
                details: those first, then their password. -->
@@ -35,7 +43,9 @@
             {{
               onGuardianStep
                 ? "Add your parent or guardian's details. We'll email them the permission form."
-                : 'Create a password for your account.'
+                : needsGender
+                  ? 'Create a password for your account, and tell us a little about you.'
+                  : 'Create a password for your account.'
             }}
           </p>
 
@@ -135,6 +145,23 @@
                 <li :class="{ passed: passwordsMatch && confirmPassword.length > 0 }">Passwords match</li>
               </ul>
 
+              <!-- Registered by someone else, who isn't asked for these: their
+                   pronouns, gender and photo, as the registration form asks. -->
+              <RegistrationProfileExtras
+                v-if="needsGender"
+                v-model:pronouns="aboutYou.pronouns"
+                v-model:pronouns-other="aboutYou.pronounsOther"
+                v-model:gender="aboutYou.gender"
+                v-model:gender-other="aboutYou.genderOther"
+                class="about-you"
+                prefix="set-password"
+                uploaded-when="set your password"
+                :errors="aboutProblems"
+                :preview-url="photoPreview"
+                @photo-selected="choosePhoto"
+                @remove-photo="removePhoto"
+              />
+
               <!-- Someone registered by others agrees to the BIOTech Futures
                    policies here, as the registration form asks the person
                    filling it in. -->
@@ -188,11 +215,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
+import RegistrationProfileExtras from '@/components/registration/RegistrationProfileExtras.vue'
 import { POLICIES_URL } from '@/constants/brand'
-import { isValidRegistrationEmail } from '@/registration/registration'
+import { isValidRegistrationEmail, type AboutYouAnswers } from '@/registration/registration'
 import {
   checkRegistrationPassword,
   heldRegistrationPassword,
@@ -201,8 +229,11 @@ import {
 } from '@/registration/registrationPassword'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorFromUnknown, logApiError } from '@/utils/apiError'
+import { genderErrors } from '@/utils/gender'
 import { landingPath } from '@/utils/landing'
 import { takeReturnTo } from '@/utils/postLoginRedirect'
+import { isProfilePhoto, PROFILE_PHOTO_PROBLEM, saveOwnPhoto } from '@/utils/profilePhoto'
+import { pronounDraft } from '@/utils/pronouns'
 
 const props = withDefaults(
   defineProps<{
@@ -244,6 +275,7 @@ const checkingLink = ref(Boolean(linkToken))
 const linkError = ref('')
 const linkNeedsGuardian = ref(false)
 const linkNeedsPolicies = ref(false)
+const linkNeedsGender = ref(false)
 
 // A student someone else registered (a supervisor, a teammate or an admin)
 // without all their guardian's details: they give them here too, whether
@@ -282,6 +314,71 @@ const policiesAgreed = ref(false)
 const policiesError = ref('')
 const POLICIES_NEEDED = 'Agree to the BIOTech Futures policies to continue.'
 
+// Their gender, pronouns and photo, likewise: the form doesn't ask for someone
+// else's. The server says who (needs_gender). Only gender is needed.
+const needsGender = computed(() =>
+  props.registration ? linkNeedsGender.value : auth.user?.needs_gender === true,
+)
+const onFile = pronounDraft(auth.user?.pronouns)
+const aboutYou = reactive<AboutYouAnswers>({
+  pronouns: onFile.choice ?? '',
+  pronounsOther: onFile.other,
+  gender: '',
+  genderOther: '',
+})
+// What's wrong with them, by box (RegistrationProfileExtras names them so).
+const aboutProblems = ref<Record<string, string>>({})
+const setAboutProblems = (problems: Record<string, string>) => {
+  aboutProblems.value = Object.fromEntries(
+    Object.entries(problems).map(([field, message]) => [`set-password.${field}`, message]),
+  )
+  return Object.keys(problems).length > 0
+}
+const aboutYouToSend = () => (needsGender.value ? { ...aboutYou } : undefined)
+
+function validateAboutYou() {
+  if (!needsGender.value) return true
+  return !setAboutProblems({
+    ...genderErrors(aboutYou),
+    ...(aboutYou.pronouns === 'Other' && !aboutYou.pronounsOther.trim() ? { pronounsOther: 'Enter your pronouns.' } : {}),
+  })
+}
+
+// Their answers refused by the server: said by their boxes.
+function aboutYouRefused(fields: Record<string, string[] | undefined>) {
+  const refused = Object.keys(aboutYou).filter((field) => fields[field]?.[0])
+  return setAboutProblems(Object.fromEntries(refused.map((field) => [field, fields[field]![0]!])))
+}
+
+// Their photo, saved once they're signed in with a password.
+const photo = ref<File | null>(null)
+const photoPreview = ref('')
+const photoNotSaved = ref(false)
+function removePhoto() {
+  if (photoPreview.value) URL.revokeObjectURL(photoPreview.value)
+  photoPreview.value = ''
+  photo.value = null
+  delete aboutProblems.value['set-password.profilePhoto']
+}
+function choosePhoto(file: File) {
+  removePhoto()
+  if (!isProfilePhoto(file)) {
+    aboutProblems.value['set-password.profilePhoto'] = PROFILE_PHOTO_PROBLEM
+    return
+  }
+  photo.value = file
+  photoPreview.value = URL.createObjectURL(file)
+}
+onBeforeUnmount(() => {
+  if (photoPreview.value) URL.revokeObjectURL(photoPreview.value)
+})
+// Whether to carry on: not when it couldn't be saved, which the page says.
+async function photoSaved() {
+  if (!photo.value) return true
+  photoNotSaved.value = !(await saveOwnPhoto(photo.value))
+  return !photoNotSaved.value
+}
+
 async function continueToPassword() {
   clearMessages()
   if (!validateGuardian()) return
@@ -302,6 +399,7 @@ function clearMessages() {
   statusMessage.value = ''
   guardianError.value = ''
   policiesError.value = ''
+  aboutProblems.value = {}
   Object.keys(guardianErrors).forEach((key) => delete guardianErrors[key])
 }
 
@@ -352,7 +450,7 @@ function validatePasswordForm() {
 async function submitPassword() {
   if (submitting.value) return
   clearMessages()
-  if (!validateGuardian() || !validatePasswordForm()) return
+  if (!validateGuardian() || !validateAboutYou() || !validatePasswordForm()) return
   if (needsPolicies.value && !policiesAgreed.value) {
     policiesError.value = POLICIES_NEEDED
     return
@@ -369,13 +467,21 @@ async function submitPassword() {
   try {
     if (needsGuardian.value && !(await saveGuardian())) return
 
-    const user = await auth.setInitialPassword(newPassword.value, needsPolicies.value && policiesAgreed.value)
+    const user = await auth.setInitialPassword(
+      newPassword.value,
+      needsPolicies.value && policiesAgreed.value,
+      aboutYouToSend(),
+    )
 
     if (user.must_change_password) {
       passwordError.value = 'Password was set, but your account still requires password setup.'
       statusMessage.value = ''
       return
     }
+
+    if (!(await photoSaved())) return
+    // It shows in the site's top bar.
+    if (photo.value) await auth.fetchUserData()
 
     // A student, mentor or supervisor goes on to their profile, as they do
     // straight after registering. An admin or a support agent goes to the
@@ -388,7 +494,8 @@ async function submitPassword() {
   } catch (error) {
     const apiError = apiErrorFromUnknown(error, 'Could not set your password. Please try again.')
     logApiError('set-initial-password', apiError)
-    if (!policiesRefused(apiError.fields ?? {})) passwordError.value = apiError.message
+    const fields = apiError.fields ?? {}
+    if (!policiesRefused(fields) && !aboutYouRefused(fields)) passwordError.value = apiError.message
     statusMessage.value = ''
   } finally {
     submitting.value = false
@@ -423,6 +530,7 @@ async function checkLink() {
     const check = await checkRegistrationPassword(linkToken)
     linkNeedsGuardian.value = check.needsGuardian
     linkNeedsPolicies.value = check.needsPolicies
+    linkNeedsGender.value = check.needsGender
     if (check.guardian) Object.assign(guardian, check.guardian)
     return true
   } catch (error) {
@@ -451,21 +559,23 @@ async function submitRegistrationPassword() {
           }
         : undefined,
       needsPolicies.value && policiesAgreed.value,
+      aboutYouToSend(),
     )
     releaseRegistrationPassword()
     if (!signedIn) {
       mentorPasswordSet.value = true
       return
     }
+    const saved = await photoSaved()
     await auth.fetchUserData()
-    await router.replace('/profile')
+    if (saved) await router.replace('/profile')
   } catch (error) {
     const apiError = apiErrorFromUnknown(error, 'Could not set your password. Please try again.')
     logApiError('set-registration-password', apiError)
     const fields = apiError.fields ?? {}
     statusMessage.value = ''
     // The policies not agreed to: said by the box.
-    if (policiesRefused(fields)) return
+    if (policiesRefused(fields) || aboutYouRefused(fields)) return
     // The guardian's details refused (their own email, say): said there.
     const guardianFields = Object.keys(fields).filter((key) => key in guardian)
     if (needsGuardian.value && !fields.password?.[0] && guardianFields.length) {
@@ -520,6 +630,17 @@ onMounted(async () => {
 .set-password-page,
 .set-password-page * {
   box-sizing: border-box;
+}
+
+/* The registration form's fields, in the same colours here. */
+.about-you {
+  --registration-ink: var(--teal);
+  --registration-muted: var(--text-muted);
+  --registration-green: var(--dark-green);
+  --registration-green-dark: #015940;
+  --registration-line: var(--border-light);
+  --registration-field-line: var(--border-light);
+  margin-top: 24px;
 }
 
 .set-password-shell {

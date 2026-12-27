@@ -4,7 +4,7 @@ const fieldStepPatterns: Record<RegistrationIntakeJourney, Array<[RegExp, number
   student_individual: [
     [/^studentIndividual\.student\.(firstName|lastName|email|emailConfirm)$/, 0],
     [
-      /^studentIndividual\.student\.(school|yearLevel|country|state|interests)$/,
+      /^studentIndividual\.student\.(school|yearLevel|country|state|interests|pronouns|pronounsOther|gender|genderOther|profilePhoto)$/,
       1,
     ],
     [/^studentIndividual\.supervisor(\.|$)/, 2],
@@ -13,7 +13,7 @@ const fieldStepPatterns: Record<RegistrationIntakeJourney, Array<[RegExp, number
   student_team: [
     [/^studentTeam\.creator\.(firstName|lastName|email|emailConfirm)$/, 0],
     [
-      /^studentTeam\.creator\.(school|yearLevel|country|state|interests)$/,
+      /^studentTeam\.creator\.(school|yearLevel|country|state|interests|pronouns|pronounsOther|gender|genderOther|profilePhoto)$/,
       1,
     ],
     [/^studentTeam\.supervisor(\.|$)/, 2],
@@ -31,7 +31,10 @@ const fieldStepPatterns: Record<RegistrationIntakeJourney, Array<[RegExp, number
   ],
   mentor: [
     [/^mentor\.(firstName|lastName|email|country|state)$/, 0],
-    [/^mentor\.(affiliation|institution|company|universityYear|fieldOfStudy|usydEngineering|studentId)$/, 1],
+    [
+      /^mentor\.(affiliation|institution|company|universityYear|fieldOfStudy|usydEngineering|studentId|pronouns|pronounsOther|gender|genderOther|profilePhoto)$/,
+      1,
+    ],
     [/^mentor\.(interests|capacity|motivation)$/, 2],
     // Australia's own step, asked only there.
     [/^mentor\.(dateOfBirth|wwccNumber|indigenous|languages|languagesOther)$/, 3],
@@ -40,7 +43,7 @@ const fieldStepPatterns: Record<RegistrationIntakeJourney, Array<[RegExp, number
   ],
   supervisor: [
     [/^supervisor\.(firstName|lastName|email)$/, 0],
-    [/^supervisor\.(school|relationship|country|state)$/, 1],
+    [/^supervisor\.(school|relationship|country|state|pronouns|pronounsOther|gender|genderOther|profilePhoto)$/, 1],
   ],
 }
 

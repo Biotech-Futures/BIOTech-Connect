@@ -33,6 +33,7 @@ from apps.groups.models import (
 from apps.groups.services import sync_supervisor_memberships_for_student
 from apps.resources.models import RoleAssignmentHistory
 from apps.submissions.services import current_cohort
+from .gender import gender_errors, gender_of
 from .models import (
     AreasOfInterest, KnownUniversity, RegistrationInvitation, RegistrationStudent, RegistrationSubmission, RegistrationWindow,
     StudentProfile, StudentSupervisor, SupervisorProfile, User, UserInterest,
@@ -117,6 +118,10 @@ class StudentInput(StrictInput):
     guardianDeferred = StrictBooleanField(default=False)
     pronouns = serializers.CharField(max_length=100, allow_blank=True, default="")
     pronounsOther = serializers.CharField(max_length=100, allow_blank=True, default="")
+    # Needed from a student registering themselves; anyone else's is dropped, as
+    # they answer for themselves later (apps.users.gender).
+    gender = serializers.CharField(max_length=100, allow_blank=True, default="")
+    genderOther = serializers.CharField(max_length=100, allow_blank=True, default="")
     profilePhoto = PhotoMetadataInput(allow_null=True, default=None)
     groupingPreference = serializers.ChoiceField(choices=["", "school_only", "cross_school"], default="")
     overrides = serializers.DictField(child=StrictBooleanField(), default=dict)
@@ -159,6 +164,10 @@ class StudentInput(StrictInput):
                 errors["state"] = "Choose your state or territory."
         if data["pronouns"] == "Other" and not data["pronounsOther"]:
             errors["pronounsOther"] = "Enter your pronouns."
+        if self.context.get("registrant"):
+            errors.update(gender_errors(data))
+        else:
+            data["gender"] = data["genderOther"] = ""
         if errors:
             raise serializers.ValidationError(errors)
         data["email"] = data["email"].lower()
@@ -273,6 +282,10 @@ class IntakeInput(StrictInput):
             parser = StudentInput(data=raw, context={
                 **self.context,
                 "partial_peer": journey == "student_team" and index > 0,
+                # The one filling in the form, registering themselves.
+                "registrant": (
+                    not self.context.get("legacy") and journey not in SUPERVISOR_JOURNEYS and index == 0
+                ),
                 "guardian_optional": journey in SUPERVISOR_JOURNEYS or (journey == "student_team" and index > 0),
                 "group": journey in GROUP_JOURNEYS,
             })
@@ -536,6 +549,7 @@ def save_student(student, supervisor, now, *, registered_by, lookups=None):
     lookups = lookups or SubmissionLookups()
     country, state = lookups.place(student)
     pronouns = student["pronounsOther"] if student["pronouns"] == "Other" else student["pronouns"]
+    gender = gender_of(student)
     # A student back for a later year gets their account back, with this
     # form's details (apps.users.returning); anyone else gets a new one.
     user = returning_student(student["email"])
@@ -543,15 +557,17 @@ def save_student(student, supervisor, now, *, registered_by, lookups=None):
     if returning:
         user.first_name, user.last_name = student["firstName"], student["lastName"]
         user.country, user.state = country, state
-        # The form no longer asks for pronouns: theirs stay unless some are sent.
+        # Pronouns are optional, and gender isn't asked of a student someone
+        # else registers: theirs stay unless some are sent.
         user.pronouns = pronouns or user.pronouns
+        user.gender = gender or user.gender
         user.activate(save=False)
         user.save()
     else:
         # Active as soon as they're registered: a student is never Pending.
         user = User.objects.create_user(
             email=student["email"], first_name=student["firstName"], last_name=student["lastName"],
-            country=country, state=state, pronouns=pronouns,
+            country=country, state=state, pronouns=pronouns, gender=gender,
             account_status=User.AccountStatus.ACTIVE, is_active=True, activated_at=now,
         )
     RoleAssignmentHistory.objects.create(
@@ -1031,6 +1047,29 @@ def register(request):
             get_profile_image_storage().delete(created_file)
         raise
     return Response(response, status=200 if legacy else 201)
+
+
+def own_photo(request, person: dict, part: str):
+    """The photo of a mentor or supervisor registering themselves (``person``,
+    their form), checked as a student's is: one file, sent as ``part``, and the
+    image itself, as its metadata says. None when there's none."""
+    if set(request.FILES) - {part} or len(request.FILES.getlist(part)) > 1:
+        raise serializers.ValidationError({"detail": f"Attach at most one photo, as {part}."})
+    photo = request.FILES.get(part)
+    if photo is None:
+        if person["profilePhoto"] is not None:
+            raise serializers.ValidationError({
+                f"{part}.profilePhoto": ["Attach the actual image file, not only its metadata."],
+            })
+        return None
+    try:
+        validate_profile_image(photo)
+    except serializers.ValidationError as exc:
+        detail = exc.detail.get("image", exc.detail) if isinstance(exc.detail, dict) else exc.detail
+        raise serializers.ValidationError({
+            f"{part}.profilePhoto": detail if isinstance(detail, list) else [detail],
+        })
+    return photo
 
 
 def require_policies(validated: dict) -> None:

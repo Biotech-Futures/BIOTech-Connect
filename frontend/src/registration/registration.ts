@@ -1,3 +1,4 @@
+import type { GenderAnswer } from '@/utils/gender'
 export const REGISTRATION_JOURNEYS = [
   'student_individual',
   'student_team',
@@ -74,7 +75,33 @@ export interface GuardianDetails {
   relationshipOther: string
 }
 
-export interface StudentDetails {
+export interface PhotoMetadata {
+  name: string
+  type: string
+  size: number
+}
+
+/** Asked of anyone registering themselves: their gender, and
+ *  if they like their pronouns and a photo. */
+export interface AboutYou extends GenderAnswer {
+  pronouns: string
+  /** Their own words, when they chose Other. */
+  pronounsOther: string
+  profilePhoto: PhotoMetadata | null
+}
+
+/** Those as they're sent with a first password; a photo goes on its own. */
+export type AboutYouAnswers = Omit<AboutYou, 'profilePhoto'>
+
+const createAboutYou = (): AboutYou => ({
+  pronouns: '',
+  pronounsOther: '',
+  gender: '',
+  genderOther: '',
+  profilePhoto: null,
+})
+
+export interface StudentDetails extends AboutYou {
   firstName: string
   lastName: string
   email: string
@@ -148,7 +175,7 @@ export interface SupervisorCsvForm {
   excludedRowNumbers: number[]
 }
 
-export interface MentorForm {
+export interface MentorForm extends AboutYou {
   firstName: string
   lastName: string
   email: string
@@ -287,7 +314,7 @@ export const wwccFor = (state: string): WorkingWithChildrenCheck => {
 }
 
 /** A supervisor registering themselves: who they are and their school. */
-export interface SupervisorForm {
+export interface SupervisorForm extends AboutYou {
   firstName: string
   lastName: string
   email: string
@@ -346,6 +373,7 @@ export const createStudent = (options: { deferGuardian?: boolean } = {}): Studen
   country: '',
   state: '',
   interests: [],
+  ...createAboutYou(),
   guardianDeferred: Boolean(options.deferGuardian),
   guardian: createGuardian(),
 })
@@ -448,6 +476,7 @@ export const createRegistrationForms = (): RegistrationForms => ({
     languages: [],
     languagesOther: '',
     signature: '',
+    ...createAboutYou(),
   },
   supervisor: {
     firstName: '',
@@ -457,6 +486,7 @@ export const createRegistrationForms = (): RegistrationForms => ({
     relationship: '',
     country: '',
     state: '',
+    ...createAboutYou(),
   },
 })
 

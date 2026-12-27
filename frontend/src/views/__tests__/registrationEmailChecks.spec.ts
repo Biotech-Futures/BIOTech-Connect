@@ -246,7 +246,7 @@ describe('an address that already has an account', () => {
     }
     Object.assign(setup.forms.supervisor, {
       firstName: 'Sam', lastName: 'Teacher', school: 'Example High', relationship: 'teacher',
-      country: 'Australia', state: 'NSW',
+      country: 'Australia', state: 'NSW', gender: 'Man or male',
     })
     setup.currentStep = 2
     setup.policiesAgreed = true

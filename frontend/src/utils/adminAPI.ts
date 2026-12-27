@@ -232,6 +232,8 @@ export interface AdminUser {
   lastName: string | null
   /** As given registering, or since changed: blank when unsaid. */
   pronouns?: string
+  /** Asked to report on who takes part, and only shown to admins: blank until given. */
+  gender?: string
   /** Where their profile photo loads from, or null without one. */
   profileImageUrl?: string | null
   /** When they agreed to the BIOTech Futures policies, registering; null

@@ -1266,7 +1266,7 @@ describe('admin user detail: a mentor edited part by part', () => {
   it('shows pronouns after the name, and reads an old typed background as the list’s choice', async () => {
     const wrapper = openDetail(mentor({ pronouns: 'She/her', mentorBackground: 'Undergraduate Student', mentorUniversityYear: '3' }))
     const rows = wrapper.findAll('[data-test="admin-mentor-details"] dt').map((term) => term.text())
-    expect(rows.slice(0, 3)).toEqual(['Name', 'Pronouns', 'Background'])
+    expect(rows.slice(0, 4)).toEqual(['Name', 'Pronouns', 'Gender', 'Background'])
     expect(wrapper.find('[data-test="admin-mentor-pronouns"] dd').text()).toBe('She/her')
     // Its year of study shows, as for anyone at university.
     expect(wrapper.find('[data-test="admin-mentor-background-label"]').text()).toBe('Undergraduate')
@@ -1556,13 +1556,27 @@ describe('admin user detail: a supervisor edited part by part', () => {
     const rows = wrapper.findAll('[data-test="admin-supervisor-pronouns"]')
     expect(rows[0].find('dd').text()).toBe('He/him')
     const terms = rows[0].element.parentElement!.querySelectorAll('dt')
-    expect([...terms].map((term) => term.textContent)).toEqual(['Name', 'School', 'Pronouns'])
+    expect([...terms].map((term) => term.textContent)).toEqual(['Name', 'School', 'Pronouns', 'Gender'])
 
     await wrapper.find('[data-test="admin-edit-supervisor-details"]').trigger('click')
     await pickAppSelect(wrapper, '[data-test="admin-supervisor-pronouns-select"]', 'They/them')
     await wrapper.find('[data-test="admin-supervisor-details-form"]').trigger('submit')
     await flushPromises()
     expect(vi.mocked(updateAdminUser).mock.calls.at(-1)![1]).toMatchObject({ pronouns: 'They/them' })
+    // Not touched, their gender isn't sent.
+    expect(vi.mocked(updateAdminUser).mock.calls.at(-1)![1]).not.toHaveProperty('gender')
+  })
+
+  it('shows their gender, and corrects it', async () => {
+    vi.mocked(updateAdminUser).mockResolvedValue({ msg: 'ok', data: supervisor() })
+    const wrapper = openDetail(supervisor({ gender: 'Man or male' }))
+    expect(wrapper.find('[data-test="admin-supervisor-gender"] dd').text()).toBe('Man or male')
+
+    await wrapper.find('[data-test="admin-edit-supervisor-details"]').trigger('click')
+    await pickAppSelect(wrapper, '#admin-supervisor-gender', 'Non-binary')
+    await wrapper.find('[data-test="admin-supervisor-details-form"]').trigger('submit')
+    await flushPromises()
+    expect(vi.mocked(updateAdminUser).mock.calls.at(-1)![1]).toMatchObject({ gender: 'Non-binary' })
   })
 
   it('edits their name and school', async () => {

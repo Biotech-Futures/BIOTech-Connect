@@ -72,6 +72,7 @@ COLUMN_HEADER_MAP: Dict[str, str] = {
     "groupNumber": "Group Number",
     "groupnumber": "Group Number",
     "pronouns": "Pronouns",
+    "gender": "Gender",
     "mentor_group_capacity": "Group Capacity",
     "group_capacity": "Group Capacity",
     "mentor_capacity": "Group Capacity",
@@ -280,6 +281,8 @@ def _build_single_condition_q(field: str, operator: str, val: str) -> Optional[Q
         lookup = "userinterest__interest__interest_desc"
     elif field_lower == "email":
         lookup = "email"
+    elif field_lower == "gender":
+        lookup = "gender"
     elif field_lower == "role":
         now = timezone.now()
         if operator in ("equals", "iexact"):
@@ -551,6 +554,7 @@ def _hydrate_users_by_ids(user_ids: List[int]) -> List[Dict[str, Any]]:
             "name": f"{user.first_name} {user.last_name}".strip(),
             "email": user.email,
             "pronouns": user.pronouns or "",
+            "gender": user.gender or "",
             "role": role_map.get(uid, "admin" if uid in admin_user_ids else "student"),
             "country": _user_country_dict(user),
             "state": _user_state_dict(user),
@@ -697,6 +701,8 @@ def _extract_column_value(user_dict: Dict[str, Any], column_key: str) -> str:
         return _sanitize_csv_text(user_dict.get("phone", ""))
     elif key == "pronouns":
         return _sanitize_csv_text(user_dict.get("pronouns") or "") or "-"
+    elif key == "gender":
+        return _sanitize_csv_text(user_dict.get("gender") or "") or "-"
     elif key in ("mentor_group_capacity", "group_capacity", "mentor_capacity", "max_group_count"):
         capacity = user_dict.get("mentorGroupCapacity")
         return str(capacity) if capacity is not None else "-"

@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { GENDER_OTHER } from '@/utils/gender'
 import RegistrationPage from '@/views/RegistrationPage.vue'
 import pageSource from '@/views/RegistrationPage.vue?raw'
 import globalCss from '@/assets/main.css?raw'
@@ -810,7 +811,7 @@ describe('canonical registration intake', () => {
       forms: { mentor: Record<string, string> }
     }
     Object.assign(setup.forms.mentor, {
-      affiliation: 'undergraduate',
+      gender: 'Prefer not to answer', affiliation: 'undergraduate',
       institution: 'The University of Sydney',
       universityYear: '2',
       fieldOfStudy: 'Engineering',
@@ -1063,6 +1064,7 @@ describe('canonical registration intake', () => {
       yearLevel: '10',
       country: 'Australia',
       state: 'NSW',
+      gender: 'Woman or female',
     })
     setup.changeJourney()
     await wrapper.vm.$nextTick()
@@ -1215,9 +1217,11 @@ describe('canonical registration intake', () => {
     expect(html.indexOf('studentTeam-creator-state')).toBeLessThan(
       html.indexOf('studentTeam-creator-guardian-firstName'),
     )
-    // No pronouns or photo asked for.
-    expect(wrapper.find('#studentTeam-creator-pronouns').exists()).toBe(false)
-    expect(wrapper.find('#studentTeam-creator-profilePhoto').exists()).toBe(false)
+    // Their gender, pronouns and photo between the two.
+    const extras = ['gender', 'pronouns', 'profilePhoto'].map((field) => html.indexOf(`studentTeam-creator-${field}`))
+    expect(extras).toEqual([...extras].sort((a, b) => a - b))
+    expect(html.indexOf('interest-selector')).toBeLessThan(extras[0]!)
+    expect(extras[2]).toBeLessThan(html.indexOf('studentTeam-creator-guardian-firstName'))
     setup.currentStep = 2
     setup.maxReachedStep = 2
     await wrapper.vm.$nextTick()
@@ -1240,6 +1244,9 @@ describe('canonical registration intake', () => {
     expect(wrapper.find('#studentTeam-teammates-0-guardian-firstName').exists()).toBe(false)
     await optional.setValue(true)
     expect(wrapper.find('#studentTeam-teammates-0-guardian-firstName').exists()).toBe(true)
+    // No one answers those for a teammate.
+    for (const field of ['pronouns', 'gender', 'profilePhoto'])
+      expect(wrapper.find(`#studentTeam-teammates-0-${field}`).exists()).toBe(false)
     await clickButton(wrapper, 'Edit your details')
     expect(setup.currentStep).toBe(0)
     expect(wrapper.get('#studentTeam-creator-firstName').element).toHaveProperty('value', 'Jordan')
@@ -1276,26 +1283,37 @@ describe('canonical registration intake', () => {
     expect(setup.validateCurrentStep()).toBe(true)
 
     // Then their school with teacher or parent beside it and where it is (a
-    // state in Australia). No pronouns or photo.
+    // state in Australia).
     setup.currentStep = 1
     await wrapper.vm.$nextTick()
     expect(wrapper.find('#supervisor-email').exists()).toBe(false)
     const grid = wrapper.findAll('.field-grid .registration-field__label').map((label) => label.text())
     expect(grid.slice(0, 2)).toEqual(['School *', 'Teacher or parent *'])
-    expect(wrapper.find('#supervisor-pronouns').exists()).toBe(false)
-    expect(wrapper.find('#supervisor-profilePhoto').exists()).toBe(false)
+    // Then their gender, pronouns and a photo: only gender is needed.
+    expect(wrapper.get('.supervisor-extras').text()).toContain('Pronouns (Optional)')
+    expect(wrapper.get('.supervisor-extras').text()).toContain('Profile photo (Optional)')
+    expect(wrapper.find('#supervisor-gender').exists()).toBe(true)
+    expect(wrapper.get('.supervisor-extras').text()).toContain('How do you describe your gender?')
+    expect(wrapper.get('.supervisor-extras').text()).toContain('Gender refers to current gender')
     setup.forms.supervisor.country = 'Australia'
     expect(setup.validateCurrentStep()).toBe(false)
     expect(setup.errors).toMatchObject({
       'supervisor.school': 'Enter your school.',
       'supervisor.relationship': 'Choose teacher or parent.',
       'supervisor.state': 'Enter your state.',
+      'supervisor.gender': 'Choose an answer.',
     })
+    expect(setup.errors).not.toHaveProperty('supervisor.pronouns')
     Object.assign(setup.forms.supervisor, {
       school: 'Example High',
       relationship: 'parent',
       state: 'NSW',
+      gender: GENDER_OTHER,
     })
+    // Their own term typed, once that's chosen.
+    expect(setup.validateCurrentStep()).toBe(false)
+    expect(setup.errors).toMatchObject({ 'supervisor.genderOther': 'Enter the term you use.' })
+    setup.forms.supervisor.genderOther = 'Agender'
     expect(setup.validateCurrentStep()).toBe(true)
 
     // Review, with the policies to agree to before Submit registration.
@@ -1306,6 +1324,7 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).toContain('Example High')
     expect(wrapper.text()).toContain('Teacher or parent')
     expect(wrapper.text()).toContain('Parent')
+    expect(wrapper.text()).toContain('Agender')
     expect(wrapper.find('[data-test="policies-agree"]').exists()).toBe(true)
     expect(wrapper.get('.form-footer .primary-action').text()).toBe('Submit registration')
   })
@@ -1342,6 +1361,7 @@ describe('canonical registration intake', () => {
         school: 'Example High',
         relationship: 'teacher',
         country: 'New Zealand',
+        gender: 'Woman or female',
       })
       setup.currentStep = setup.maxReachedStep = 2
       await wrapper.vm.$nextTick()
@@ -1359,9 +1379,15 @@ describe('canonical registration intake', () => {
             relationship: 'teacher',
             country: 'New Zealand',
             state: '',
+            pronouns: '',
+            pronounsOther: '',
+            gender: 'Woman or female',
+            genderOther: '',
+            profilePhoto: null,
           },
         },
       })
+      expect(submit.mock.calls[0]?.[1]).not.toHaveProperty('attachments')
       // Active at once: no "we'll activate it", but sign in.
       expect(wrapper.get('.success-intro h3').text()).toBe('Registration Complete')
       expect(wrapper.get('.success-note').text()).toBe('You can now sign in to register your students.')
@@ -1370,6 +1396,50 @@ describe('canonical registration intake', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('sends the photo of whoever is registering, once it is one the site takes', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:chosen', revokeObjectURL: () => {} }))
+    const submit = vi.fn<RegistrationGateway['submit']>(async () => ({ ok: false, message: 'Stop here.' }))
+    const wrapper = mount(RegistrationPage, {
+      props: { mode: 'canonical' },
+      global: {
+        plugins: [createPinia()],
+        provide: { [REGISTRATION_GATEWAY_KEY as symbol]: { submit } },
+        stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
+      },
+    })
+    await clickButton(wrapper, 'Supervisor')
+    const setup = wrapper.vm as unknown as { currentStep: number; forms: { supervisor: Record<string, unknown> } }
+    Object.assign(setup.forms.supervisor, {
+      firstName: 'Sam', lastName: 'Teacher', email: 'teacher@example.com', school: 'Example High',
+      relationship: 'teacher', country: 'New Zealand', gender: 'Woman or female',
+    })
+    setup.currentStep = 1
+    await wrapper.vm.$nextTick()
+    const choose = async (file: File) => {
+      const input = wrapper.get('#supervisor-profilePhoto')
+      Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+      await input.trigger('change')
+    }
+
+    await choose(new File(['text'], 'notes.txt', { type: 'text/plain' }))
+    expect(wrapper.get('.photo-field').text()).toContain('Choose a PNG, JPEG, or WebP image')
+    expect(wrapper.find('.photo-field__preview').exists()).toBe(false)
+
+    const photo = new File(['photo'], 'me.png', { type: 'image/png' })
+    await choose(photo)
+    expect(wrapper.get('.photo-field').text()).not.toContain('Choose a PNG')
+    expect(wrapper.get('.photo-field__preview img').attributes('src')).toBe('blob:chosen')
+
+    setup.currentStep = 2
+    await wrapper.vm.$nextTick()
+    await wrapper.get('[data-test="policies-agree"]').setValue(true)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(submit.mock.calls[0]?.[1]?.attachments).toEqual({ supervisor: photo })
+    expect(setup.forms.supervisor.profilePhoto).toEqual({ name: 'me.png', type: 'image/png', size: 5 })
+    wrapper.unmount()
   })
 
   it('takes someone registering themselves to set their password, not the Complete page', async () => {
@@ -1411,6 +1481,7 @@ describe('canonical registration intake', () => {
         interests: ['Biomedical Innovations'],
         capacity: '2',
         motivation: 'To help.',
+        gender: 'Man or male',
       })
       setup.currentStep = setup.maxReachedStep = 3
       await wrapper.vm.$nextTick()

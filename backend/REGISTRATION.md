@@ -114,9 +114,26 @@ Teams/groups supply `group:{"interests":[...]}` and empty personal-interest
 arrays. CSV source metadata supplies `fileName` and one unique, ordered
 `rowNumbers` entry for each included student. Optional guardian phone/relationship
 details, pronouns, grouping preference and personal interests are retained per student.
-The registration page no longer asks for pronouns or a photo, so it sends
-neither. The API still accepts both, and a returning student keeps the pronouns
-already saved when none are sent.
+
+### Pronouns, gender and a photo
+
+Asked only of whoever is registering themselves: a student (a group's creator,
+not its other members), a mentor or a supervisor. No one answers for a student
+they register.
+
+- **`pronouns`** is optional: `She/her`, `He/him`, `They/them`, or `Other` with
+  `pronounsOther`, which is what's saved then. A returning person keeps the
+  pronouns already saved when none are sent.
+- **`gender`** is needed, to report on who takes part (`apps/users/gender.py`):
+  `Man or male`, `Woman or female`, `Non-binary`, `Prefer not to answer`, or
+  `I use a different term (please specify)` with `genderOther`, which is what's
+  saved then. The question, its note and these are the Australian Bureau of
+  Statistics' standard question's, word for word. Sent
+  for anyone else it's dropped; they give it with their first password, where
+  the page offers pronouns and a photo too (`needsGender`, and `needs_gender` on
+  `/users/me/`). Only admins see it: on
+  Admin > Users, and as a column and a filter in Admin > Views.
+- **`profilePhoto`** is optional: `{name, type, size}` of the attached file.
 
 Upload student details (`supervisor_csv`) takes an .xlsx or a CSV. An .xlsx is
 read by `POST /api/v1/registration/sheet/` (its first sheet back as CSV text).
@@ -171,7 +188,8 @@ protect email, idempotency key, student receipt and invitation receipt.
 A mentor applies on the public registration page. `register()` hands
 `journey: "mentor"` to `apps/users/mentor_registration.py` before any student
 handling. The request needs the same session, `X-CSRFToken` and UUID
-`Idempotency-Key` as a student's, and no files.
+`Idempotency-Key` as a student's. A photo is sent as a student's is: the same
+JSON in a multipart `request`, with the file as `mentor` (at most one).
 
 ```json
 {
@@ -183,7 +201,9 @@ handling. The request needs the same session, `X-CSRFToken` and UUID
       "affiliation": "postgraduate", "institution": "University of Sydney",
       "company": "", "universityYear": "2", "fieldOfStudy": "Bioengineering",
       "interests": ["Biomedical Innovations"],
-      "capacity": "3", "motivation": "..."
+      "capacity": "3", "motivation": "...",
+      "pronouns": "", "pronounsOther": "",
+      "gender": "Prefer not to answer", "genderOther": "", "profilePhoto": null
     }
   }
 }
@@ -202,6 +222,7 @@ handling. The request needs the same session, `X-CSRFToken` and UUID
 | `interests` | At least one, at most 100 |
 | `capacity` | `1` to `5`; becomes the mentor's maximum number of groups |
 | `motivation` | Required, 150 words at most (split on spaces, as the form counts them) |
+| `pronouns`, `gender`, `profilePhoto` | See [Pronouns, gender and a photo](#pronouns-gender-and-a-photo) |
 | `availability` | Optional weekly slots `{weekday: "0"-"6" (Monday is 0), start, end}` as `HH:MM`; the form no longer sends them, but they're saved when given |
 
 Unknown fields are refused, including `weeklyHours`, `background` and
@@ -244,8 +265,7 @@ profile (school, teacher or parent, country and state), then Review with the pol
 registration**. `register()` hands `journey: "supervisor"` to
 `apps/users/supervisor_registration.py` before any student handling. The
 request needs the same session, `X-CSRFToken` and UUID `Idempotency-Key` as a
-mentor's. The page asks for no pronouns or photo, but the API still accepts
-them. A photo is sent as a student's is: the same JSON in a multipart
+mentor's. A photo is sent as a student's is: the same JSON in a multipart
 `request`, with the file as `supervisor` (at most one), checked by the shared
 profile-image validator.
 
@@ -265,7 +285,8 @@ year's, as a returning mentor's does.
     "supervisor": {
       "firstName": "Sam", "lastName": "Teacher", "email": "sam.teacher@example.com",
       "school": "Example High", "relationship": "teacher", "country": "Australia", "state": "NSW",
-      "pronouns": "she/her", "pronounsOther": "", "profilePhoto": null
+      "pronouns": "She/her", "pronounsOther": "",
+      "gender": "Woman or female", "genderOther": "", "profilePhoto": null
     }
   },
   "policiesAgreed": true
@@ -280,8 +301,7 @@ year's, as a returning mentor's does.
 | `relationship` | `teacher` or `parent` |
 | `country` | Required |
 | `state` | Required when the country is Australia |
-| `pronouns`, `pronounsOther` | Optional, as a student's: `pronounsOther` is required when `pronouns` is `Other`, and is what's saved then |
-| `profilePhoto` | `{name, type, size}` of the attached photo, or `null`; metadata without the file is refused |
+| `pronouns`, `gender`, `profilePhoto` | See [Pronouns, gender and a photo](#pronouns-gender-and-a-photo) |
 
 Unknown fields are refused, and each error comes back on its own field
 (`supervisor.<field>`). A supervisor is saved in one transaction:

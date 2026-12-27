@@ -82,6 +82,7 @@ const COLUMN_CONFIG: Record<string, ColumnConfig> = {
   email: { label: 'Email', sortBy: 'email' },
   role: { label: 'Role', sortBy: 'role' },
   pronouns: { label: 'Pronouns' },
+  gender: { label: 'Gender' },
   school: { label: 'School / Institution', sortBy: 'school' },
   matched_mentor: { label: 'Matched Mentor / Group' },
   group_number: { label: 'Group Number', sortBy: 'groupNumber' },

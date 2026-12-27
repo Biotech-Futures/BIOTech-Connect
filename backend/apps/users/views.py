@@ -179,11 +179,14 @@ class SetPasswordView(APIView):
             )
         # A student, mentor or supervisor someone else registered agrees to the
         # BIOTech Futures policies here, as the registration form asks.
+        # They give their gender here too, and pronouns, as that form asks.
+        from .gender import require_about_you
         from .registration_password import require_policies_agreed
 
         agreeing = require_policies_agreed(request.user, request.data)
+        answered = require_about_you(request.user, request.data)
         request.user.set_password(password)
-        fields = ["password"]
+        fields = ["password", *answered]
         if agreeing:
             request.user.policies_agreed_at = timezone.now()
             fields.append("policies_agreed_at")

@@ -98,7 +98,7 @@ class ReturningStudentTests(RegistrationSetup, TestCase):
         )
 
     def test_their_pronouns_stay_when_the_form_sends_none(self):
-        # The registration page no longer asks for pronouns.
+        # They're optional on the registration page.
         user, _ = _last_years_student(pronouns="she/her")
         student = self.body["payload"]["students"][0]
         student.update(pronouns="", pronounsOther="")

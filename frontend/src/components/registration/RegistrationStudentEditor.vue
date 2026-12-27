@@ -120,6 +120,20 @@
         :show-required="false"
         :error="fieldError('interests')"
       />
+
+      <!-- Theirs alone to answer: not asked for a student someone else registers. -->
+      <RegistrationProfileExtras
+        v-if="registrant"
+        v-model:pronouns="student.pronouns"
+        v-model:pronouns-other="student.pronounsOther"
+        v-model:gender="student.gender"
+        v-model:gender-other="student.genderOther"
+        :prefix="prefix"
+        :errors="errors"
+        :preview-url="previewUrl"
+        @photo-selected="emit('photo-selected', $event)"
+        @remove-photo="emit('remove-photo')"
+      />
     </template>
 
     <div v-if="showGuardian" class="guardian-editor">
@@ -175,6 +189,7 @@ import AppSelect, { type AppSelectOption } from '@/components/AppSelect.vue'
 import EmailBoxError from '@/components/registration/EmailBoxError.vue'
 import EmailCheckNote from '@/components/registration/EmailCheckNote.vue'
 import RegistrationInterestSelector from '@/components/registration/RegistrationInterestSelector.vue'
+import RegistrationProfileExtras from '@/components/registration/RegistrationProfileExtras.vue'
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
 import {
   isAustralia,
@@ -202,6 +217,9 @@ const props = withDefaults(
     /** The student is the one registering, so an account they already have is
      *  theirs to sign in to instead; not so for one registered by someone else. */
     ownEmail?: boolean
+    /** Their profile step asks for their pronouns, gender and photo too. */
+    registrant?: boolean
+    previewUrl?: string
   }>(),
   {
     allowGuardianDefer: false,
@@ -210,6 +228,8 @@ const props = withDefaults(
     regionSuggestions: () => [],
     emailState: undefined,
     ownEmail: false,
+    registrant: false,
+    previewUrl: '',
   },
 )
 
@@ -217,6 +237,8 @@ const emit = defineEmits<{
   // Its student's or guardian's email box, or the School, left: the page
   // checks it (registration/emailFieldCheck).
   'box-left': [field: StudentBoxField]
+  'photo-selected': [file: File]
+  'remove-photo': []
 }>()
 const student = defineModel<StudentDetails>('student', { required: true })
 

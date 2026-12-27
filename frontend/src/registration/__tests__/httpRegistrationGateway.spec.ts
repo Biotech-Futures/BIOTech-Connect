@@ -30,6 +30,30 @@ afterEach(() => {
 })
 
 describe('HTTP registration gateway', () => {
+  it.each([
+    ['student_individual', 'studentIndividual.student', 'students.0'],
+    ['student_team', 'studentTeam.creator', 'students.0'],
+    ['mentor', 'mentor', 'mentor'],
+    ['supervisor', 'supervisor', 'supervisor'],
+  ] as const)('sends the photo of whoever is registering beside a %s request', async (journey, prefix, part) => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => response({ error: 'Stop here.' }, 400))
+    const photo = new File(['photo'], 'me.png', { type: 'image/png' })
+    const gateway = createHttpRegistrationGateway({ endpoint, ensureCsrf, fetchImpl })
+
+    await gateway.submit(buildRegistrationRequest(journey, createRegistrationForms()), {
+      idempotencyKey: retryKey,
+      attachments: { [prefix]: photo },
+    })
+
+    const init = fetchImpl.mock.calls[0]![1]!
+    const body = init.body as FormData
+    expect([...body.keys()].sort()).toEqual(['request', part].sort())
+    expect((body.get(part) as File).name).toBe('me.png')
+    expect(JSON.parse(String(body.get('request'))).journey).toBe(journey)
+    // The browser names the parts' boundary itself.
+    expect(new Headers(init.headers).has('Content-Type')).toBe(false)
+  })
+
   it('sends JSON with an invitation and a stable retry key', async () => {
     const request = buildRegistrationRequest('student_individual', createRegistrationForms())
     const fetchImpl = vi.fn<typeof fetch>(async () =>

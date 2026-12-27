@@ -341,7 +341,7 @@ describe('registration payload and email rules', () => {
     ])
   })
 
-  it('normalizes emails without confirmation fields, pronouns or a photo', () => {
+  it('normalizes emails without confirmation fields', () => {
     const forms = createRegistrationForms()
     forms.studentIndividual.student.email = ' Student@Example.com '
     forms.studentIndividual.student.emailConfirm = 'Student@Example.com'
@@ -351,8 +351,6 @@ describe('registration payload and email rules', () => {
 
     expect(payload.student.email).toBe('student@example.com')
     expect(payload.student.emailConfirm).toBeUndefined()
-    expect(payload.student).not.toHaveProperty('pronouns')
-    expect(payload.student).not.toHaveProperty('profilePhoto')
   })
 
   it('removes client-only payload values through the shared sanitizer', () => {
