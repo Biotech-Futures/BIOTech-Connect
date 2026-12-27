@@ -397,6 +397,9 @@ describe('HTTP registration gateway', () => {
       category: 'valid',
       issues: [],
       values: {
+        group: '',
+        group_interests: '',
+        gender: '',
         first_name: 'Alex',
         last_name: 'Student',
         email: `csv${index}@example.test`,

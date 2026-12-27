@@ -9,7 +9,7 @@ import { buildRegistrationRequest } from '../registrationGateway'
 import { buildProductionRegistrationRequest, registrationFormPath } from '../productionRegistration'
 
 const studentCsv = () =>
-  `${registrationCsvTemplate()}Alex,Morgan,alex@example.test,High School,10,Australia,NSW,"Biomedical Innovations, AI & Robotics and Smart Systems",Taylor,Morgan,taylor@example.test,Parent,,\r\n`
+  `${registrationCsvTemplate()},,Alex,Morgan,alex@example.test,High School,10,Australia,NSW,,"Biomedical Innovations, AI & Robotics and Smart Systems",Taylor,Morgan,taylor@example.test,Parent,,\r\n`
 
 describe('production registration normalization', () => {
   it('uses the same students array for each student journey and a separate mentor payload', () => {
@@ -129,6 +129,30 @@ describe('production registration normalization', () => {
     forms.studentTeam.joinCode = '482913'
     const joining = buildProductionRegistrationRequest(buildRegistrationRequest('student_team', forms))
     expect(joining.payload).toHaveProperty('students.0.interests', [])
+  })
+
+  it("sends a spreadsheet's groups by their students' places, and each student's gender and areas", () => {
+    const forms = createRegistrationForms()
+    const row = (n: number, group: string, gender: string) =>
+      `${group},${group && 'Water & Energy Tech'},Student,${n},s${n}@example.test,High School,10,Australia,NSW,${gender},Space & Astrobiology,,,`
+    forms.supervisorCsv.rows = parseRegistrationCsv(
+      `${registrationCsvTemplate()}${[row(1, 'Team A', 'female'), row(2, '', 'Agender'), row(3, 'team a', '')].join('\r\n')}\r\n`,
+    ).rows
+    const request = buildRegistrationRequest('supervisor_csv', forms)
+    const { payload } = buildProductionRegistrationRequest(request)
+    expect(payload).toHaveProperty('groups', [
+      { label: 'Team A', interests: ['Water & Energy Tech'], students: [0, 2] },
+    ])
+    const { students } = payload as { students: { interests: string[]; gender: string; genderOther: string }[] }
+    expect(students.map(({ interests, gender, genderOther }) => [interests, gender, genderOther])).toEqual([
+      [['Water & Energy Tech'], 'Woman or female', ''],
+      [['Space & Astrobiology'], 'I use a different term (please specify)', 'Agender'],
+      [['Water & Energy Tech'], '', ''],
+    ])
+    expect(registrationFormPath(request, 'groups.0.students')).toBe('supervisorCsv.rows')
+    // None, none sent.
+    forms.supervisorCsv.excludedRowNumbers = [2, 4]
+    expect(buildProductionRegistrationRequest(buildRegistrationRequest('supervisor_csv', forms)).payload).not.toHaveProperty('groups')
   })
 
   it('sends the group a student is assigned to, by its id, only when one is', () => {

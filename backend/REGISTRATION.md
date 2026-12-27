@@ -156,14 +156,25 @@ registering students is asked each one's gender too, but can leave it blank.
   Admin > Users, and as a column and a filter in Admin > Views.
 - **`profilePhoto`** is optional: `{name, type, size}` of the attached file.
 
-Upload student details (`supervisor_csv`) takes an .xlsx or a CSV. An .xlsx is
+Upload student details (`supervisor_csv`) can make groups: rows with the same
+**Group** (any name; capitals and spaces aside) are one, of 2 to 5 students, each
+with the same **Group's Area(s) of Interest**. The page sends them as
+`groups: [{"label", "students": [<places>], "interests"}]`; the server checks them
+again, gives every student in one its areas (the page blanks
+their own), and makes each as Register a student
+group does. A blank Group registers a student on their own, with their own **Area(s)
+of Interest**. **Gender** is optional: a choice, or their own term. A file from
+an older template (no Group or Gender columns) is still taken.
+`RegistrationStudent.group` says which group a student registered in this way.
+
+Upload student details takes an .xlsx or a CSV. An .xlsx is
 read by `POST /api/v1/registration/sheet/` (its first sheet back as CSV text).
 **Download example template** is an .xlsx made by
 `POST /api/v1/registration/sheet/template/` from the page's own columns and
-example row (`registrationTemplateRows`), so they're said in one place; a CSV
-of the same if that can't be reached. Its example row (Alex Example) has
-addresses on the reserved `.invalid` domain and a note beside it that it won't
-be registered. Uploaded back, that row is left out and the page says so; any
+example rows (`registrationTemplateRows`), so they're said in one place; a CSV
+of the same if that can't be reached. Its example rows (a group of two, and a
+student on their own) have addresses on the reserved `.invalid` domain and a note
+beside each that it won't be registered. Uploaded back, they're left out and the page says so; any
 other `.invalid` address is the placeholder Submit refuses.
 
 If supplying a photo, use multipart `request` containing the same JSON and

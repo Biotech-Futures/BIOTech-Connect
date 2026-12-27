@@ -61,7 +61,7 @@ TEMPLATE = "/api/v1/registration/sheet/template/"
 class RegistrationTemplateTests(MultiStudentSetup, TestCase):
     def template(self, **changes):
         return {
-            "header": ["First Name", "Email"], "example": ["Alex", "alex.example@school.invalid"],
+            "header": ["First Name", "Email"], "examples": [["Alex", "alex.example@school.invalid"]],
             "note": "Example only: this row won't be registered.", **changes,
         }
 
@@ -86,5 +86,5 @@ class RegistrationTemplateTests(MultiStudentSetup, TestCase):
 
     def test_only_a_supervisor_and_a_value_for_each_column(self):
         self.assertEqual(APIClient().post(TEMPLATE, self.template(), format="json").status_code, 403)
-        response = self.supervisor_client.post(TEMPLATE, self.template(example=["Alex"]), format="json")
+        response = self.supervisor_client.post(TEMPLATE, self.template(examples=[["Alex"]]), format="json")
         self.assertEqual(response.status_code, 400)

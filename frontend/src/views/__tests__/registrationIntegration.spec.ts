@@ -27,7 +27,7 @@ const submitForm = async (page: { vm: unknown; get: (selector: string) => { trig
 }
 
 const studentCsv = () =>
-  `${registrationCsvTemplate()}Alex,Morgan,alex@example.test,High School,10,Australia,NSW,Biomedical Innovations,Taylor,Morgan,taylor@example.test,Parent,,\r\n`
+  `${registrationCsvTemplate()},,Alex,Morgan,alex@example.test,High School,10,Australia,NSW,,Biomedical Innovations,Taylor,Morgan,taylor@example.test,Parent,,\r\n`
 
 type PageSetup = {
   currentStep: number

@@ -209,6 +209,17 @@ class GroupInput(StrictInput):
     groupId = serializers.IntegerField(min_value=1, required=False)
 
 
+class SheetGroupInput(StrictInput):
+    """A group in a spreadsheet: the students whose rows have the same Group."""
+
+    # As the supervisor typed it, to name it in an error: it gets a BTF name.
+    label = serializers.CharField(max_length=255)
+    # Its students' places in the registration.
+    students = serializers.ListField(child=serializers.IntegerField(min_value=0), max_length=MAX_CSV_ROWS)
+    # Its Area(s) of Interest, which every student in it gets.
+    interests = serializers.ListField(child=serializers.CharField(max_length=255), max_length=100)
+
+
 class PayloadInput(StrictInput):
     students = serializers.ListField(
         child=serializers.DictField(), min_length=1, max_length=MAX_CSV_ROWS,
@@ -219,6 +230,29 @@ class PayloadInput(StrictInput):
     # supervisor, by their email.
     supervisorEmail = serializers.EmailField(max_length=254, required=False, allow_blank=True)
     group = GroupInput(required=False)
+    # Upload student details: the groups its rows make, if any.
+    groups = SheetGroupInput(many=True, required=False)
+
+
+def sheet_group_errors(groups, count) -> dict:
+    """What's wrong with a spreadsheet's groups: each has 2 to 5 of its
+    ``count`` students, none of them in another, and an area of interest."""
+    errors, placed = {}, set()
+    for index, group in enumerate(groups):
+        where, members = f"payload.groups.{index}", group["students"]
+        if len(set(members)) != len(members) or any(place >= count for place in members):
+            errors[f"{where}.students"] = f"{group['label']} has a student who isn't in this registration."
+        elif placed & set(members):
+            errors[f"{where}.students"] = f"A student in {group['label']} is in another group too."
+        elif not 2 <= len(members) <= GROUP_MAX_STUDENTS:
+            errors[f"{where}.students"] = (
+                f"{group['label']} has {len(members)} student{'' if len(members) == 1 else 's'}. "
+                f"A group needs 2 to {GROUP_MAX_STUDENTS}."
+            )
+        if not any(name.strip() for name in group["interests"]):
+            errors[f"{where}.interests"] = f"Enter Group's Area(s) of Interest for {group['label']}."
+        placed |= set(members)
+    return errors
 
 
 class IntakeInput(StrictInput):
@@ -233,6 +267,11 @@ class IntakeInput(StrictInput):
         count = len(payload["students"])
         if journey != JOURNEY_ONE_STUDENT and (payload.get("group") or {}).get("groupId"):
             errors["payload.group.groupId"] = "Only Register one student assigns a student to a group."
+        if payload.get("groups"):
+            if journey == "supervisor_csv":
+                errors.update(sheet_group_errors(payload["groups"], count))
+            else:
+                errors["payload.groups"] = "Only a spreadsheet registers several groups."
         if journey in GROUP_JOURNEYS:
             group = payload.get("group") or {}
             joining = bool(group.get("joinCode"))
@@ -1037,6 +1076,11 @@ def _register(request):
             assigning = assignable_group(assign_id, supervisor["email"]) if assign_id else None
             if assigning:
                 students[0]["interests"] = group_interests(assigning) or students[0]["interests"]
+            # A spreadsheet's groups: their areas are every member's.
+            sheet_groups = payload.get("groups") or []
+            for item in sheet_groups:
+                for place in item["students"]:
+                    students[place]["interests"] = list(item["interests"])
             errors, warnings, provenance = {}, [], []
             # Every address's email check on file, in one query for the submission:
             # the students', their guardians', and the supervisor a student named.
@@ -1114,6 +1158,14 @@ def _register(request):
             )
             if assigning:
                 assign_to_group(users[0], assigning, actor_user)
+            # Each as Register a student group makes one.
+            groups_by_place = {}
+            for item in sheet_groups:
+                made = save_group(
+                    [users[place] for place in item["students"]],
+                    {"source": payload["source"], "group": {"interests": item["interests"]}}, actor_user,
+                )
+                groups_by_place.update(dict.fromkeys(item["students"], made))
             submission = RegistrationSubmission.objects.create(
                 idempotency_key=key, request_digest=digest, window=window, student=users[0],
                 student_count=len(users), journey=journey, group=group,
@@ -1123,7 +1175,8 @@ def _register(request):
             )
             RegistrationStudent.objects.bulk_create([
                 RegistrationStudent(
-                    submission=submission, student=user, position=index, **participant_details(item),
+                    submission=submission, student=user, position=index, group=groups_by_place.get(index),
+                    **participant_details(item),
                 ) for index, (user, item) in enumerate(zip(users, students))
             ])
             if invitation:

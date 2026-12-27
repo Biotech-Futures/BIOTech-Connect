@@ -44,7 +44,7 @@ const clickButton = async (wrapper: VueWrapper, label: string) => {
 
 // Upload student details, chosen as a supervisor would.
 const openCsvUpload = async (wrapper: VueWrapper) => {
-  await clickButton(wrapper, 'Register students individually or outside of groups using a spreadsheet')
+  await clickButton(wrapper, 'Register students using a spreadsheet')
   await wrapper.vm.$nextTick()
 }
 
@@ -227,7 +227,7 @@ describe('canonical registration intake', () => {
     // Its one step has no tabs.
     { mode: 'supervisor', journey: 'Register one student', choice: 'Register one student', steps: 0 },
     { mode: 'supervisor', journey: 'Register a student group', choice: 'Register a student group', steps: 3 },
-    { mode: 'supervisor', journey: 'Register students individually or outside of groups using a spreadsheet', choice: '', steps: 3 },
+    { mode: 'supervisor', journey: 'Register students using a spreadsheet', choice: '', steps: 3 },
   ] as const)(
     'keeps numbered tabs without a percentage bar for $journey',
     async ({ mode, journey, choice, steps }) => {
@@ -236,7 +236,7 @@ describe('canonical registration intake', () => {
         if (mode === 'canonical') {
           await clickButton(wrapper, journey === 'Register as a mentor' ? 'Mentor' : 'Student')
         }
-        if (journey === 'Register students individually or outside of groups using a spreadsheet') await openCsvUpload(wrapper)
+        if (journey === 'Register students using a spreadsheet') await openCsvUpload(wrapper)
         else if (journey !== 'Register as a mentor') {
           await clickButton(wrapper, choice)
         }
@@ -1098,7 +1098,7 @@ describe('canonical registration intake', () => {
     const wrapper = mountPage('supervisor')
     expect(wrapper.text()).toContain('Register one student')
     expect(wrapper.text()).toContain('Register a student group')
-    expect(wrapper.text()).toContain('Register students individually or outside of groups using a spreadsheet')
+    expect(wrapper.text()).toContain('Register students using a spreadsheet')
   })
 
   it("offers the database's countries, and Australia's states, as dropdowns", async () => {

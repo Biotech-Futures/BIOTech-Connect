@@ -1,7 +1,7 @@
 """Upload student details, from an .xlsx: a supervisor's spreadsheet as CSV
 text, for the registration page to check as it checks a CSV it reads itself.
 Only the first sheet is read, and nothing is saved here. And the template the
-page offers to download, as an .xlsx: its columns and example row, as the page
+page offers to download, as an .xlsx: its columns and example rows, as the page
 gives them (registrationTemplateRows), so they're said in one place."""
 from __future__ import annotations
 
@@ -76,43 +76,48 @@ class RegistrationSheetView(APIView):
 
 
 class TemplateInput(serializers.Serializer):
-    # The header row, then the example row: the page's columns, in order.
+    # The header row, then the example rows: the page's columns, in order.
     header = serializers.ListField(
         child=serializers.CharField(max_length=100), min_length=1, max_length=30,
     )
-    example = serializers.ListField(
-        child=serializers.CharField(max_length=200, allow_blank=True), min_length=1, max_length=30,
+    examples = serializers.ListField(
+        child=serializers.ListField(
+            child=serializers.CharField(max_length=200, allow_blank=True), min_length=1, max_length=30,
+        ),
+        min_length=1, max_length=10,
     )
-    # Beside the example row: that it's an example, and isn't registered.
+    # Beside each example row: that it's an example, and isn't registered.
     note = serializers.CharField(max_length=300)
 
     def validate(self, data):
-        if len(data["example"]) != len(data["header"]):
-            raise serializers.ValidationError({"example": "Give a value for each column."})
+        if any(len(example) != len(data["header"]) for example in data["examples"]):
+            raise serializers.ValidationError({"examples": "Give a value for each column."})
         return data
 
 
-def template_xlsx(header, example, note) -> bytes:
-    """The template: its header row in bold, the example row under it shaded
-    (with ``note`` in the column after it, which uploads ignore), each column
-    wide enough to read."""
+def template_xlsx(header, examples, note) -> bytes:
+    """The template: its header row in bold, the example rows under it shaded
+    (each with ``note`` in the column after it, which uploads ignore), each
+    column wide enough to read."""
     book = Workbook()
     sheet = book.active
     sheet.title = "Students"
     sheet.append(header)
-    sheet.append([*example, note])
+    for example in examples:
+        sheet.append([*example, note])
     for cell in sheet[1]:
         cell.font = Font(bold=True)
         cell.fill = PatternFill("solid", fgColor="DCEFE7")
-    for cell in sheet[2]:
-        cell.font = Font(italic=True, color="5F6B6A")
-        cell.fill = PatternFill("solid", fgColor="FFF4CC")
-    note_cell = sheet.cell(row=2, column=len(header) + 1)
-    note_cell.font = Font(bold=True, color="8A5300")
-    note_cell.fill = PatternFill(fill_type=None)
-    note_cell.alignment = Alignment(wrap_text=False)
-    for index, (title, value) in enumerate(zip(header, example), start=1):
-        sheet.column_dimensions[get_column_letter(index)].width = max(len(title), len(value), 10) + 2
+    for row in range(2, len(examples) + 2):
+        for cell in sheet[row]:
+            cell.font = Font(italic=True, color="5F6B6A")
+            cell.fill = PatternFill("solid", fgColor="FFF4CC")
+        note_cell = sheet.cell(row=row, column=len(header) + 1)
+        note_cell.font = Font(bold=True, color="8A5300")
+        note_cell.fill = PatternFill(fill_type=None)
+        note_cell.alignment = Alignment(wrap_text=False)
+    for index, column in enumerate(zip(header, *examples), start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = max(10, *(len(value) for value in column)) + 2
     sheet.freeze_panes = "A2"
     buffer = io.BytesIO()
     book.save(buffer)
@@ -120,7 +125,7 @@ def template_xlsx(header, example, note) -> bytes:
 
 
 class RegistrationTemplateView(APIView):
-    """POST ``{"header", "example", "note"}``: the template as an .xlsx to
+    """POST ``{"header", "examples", "note"}``: the template as an .xlsx to
     download. For a supervisor registering students, as uploading one is."""
 
     permission_classes = [permissions.IsAuthenticated]
@@ -131,6 +136,6 @@ class RegistrationTemplateView(APIView):
         parser = TemplateInput(data=request.data)
         parser.is_valid(raise_exception=True)
         data = parser.validated_data
-        response = HttpResponse(template_xlsx(data["header"], data["example"], data["note"]), content_type=XLSX)
+        response = HttpResponse(template_xlsx(data["header"], data["examples"], data["note"]), content_type=XLSX)
         response["Content-Disposition"] = f'attachment; filename="{TEMPLATE_NAME}"'
         return response

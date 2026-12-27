@@ -94,6 +94,11 @@ class RegistrationStudent(models.Model):
     # that year's too.
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     position = models.PositiveSmallIntegerField()
+    # The group they registered in, from a spreadsheet, which can make several.
+    # None otherwise: any other registration's one group is the submission's.
+    group = models.ForeignKey(
+        "groups.Groups", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
     guardian_phone = models.CharField(max_length=50, blank=True)
     guardian_relationship = models.CharField(max_length=255, blank=True)
     grouping_preference = models.CharField(max_length=32, blank=True)

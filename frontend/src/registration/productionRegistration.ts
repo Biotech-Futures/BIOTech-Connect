@@ -1,11 +1,13 @@
 import {
   createStudent,
+  csvGroups,
   isBlankStudent,
   interestOption,
   parseRegistrationInterests,
   type StudentDetails,
   type RegistrationIntakeJourney,
 } from './registration'
+import { genderFromText } from '@/utils/gender'
 import type { RegistrationRequest } from './registrationGateway'
 
 /** Each warning's override, and the student field (under students.N) its
@@ -116,6 +118,7 @@ export const registrationFormPath = (request: RegistrationRequest, path: string)
     return `${journeyPrefix[request.journey]}.${path}`
   }
   if (path === 'source.rowNumbers') return 'supervisorCsv.file'
+  if (path === 'groups' || path.startsWith('groups.')) return 'supervisorCsv.rows'
   return path
 }
 
@@ -170,6 +173,9 @@ export const buildProductionRegistrationRequest = (
         return request.payload.students
       case 'supervisor_csv':
         return request.payload.rows.map(({ values }) => {
+          // In a group, the group's areas (sent with it) are theirs.
+          const interests = values.group ? values.group_interests : values.interests
+          const { gender, genderOther } = genderFromText(values.gender)
           const { emailConfirm: _confirmation, ...defaults } = createStudent({
             deferGuardian: true,
           })
@@ -190,7 +196,9 @@ export const buildProductionRegistrationRequest = (
             country: values.country,
             state: values.state,
             // As the options name them.
-            interests: parseRegistrationInterests(values.interests).map(
+            gender,
+            genderOther,
+            interests: parseRegistrationInterests(interests).map(
               (interest) => interestOption(interest) ?? interest,
             ),
             guardian,
@@ -242,6 +250,11 @@ export const buildProductionRegistrationRequest = (
             request.journey === 'supervisor_individual' && request.payload.groupId
             ? { group: { groupId: Number(request.payload.groupId) } }
             : {}
+  // A spreadsheet's groups: which of the students are in each, and its areas.
+  const groups = request.journey === 'supervisor_csv' ? csvGroups(request.payload.rows) : []
+  const formed = groups.length
+    ? { groups: groups.map(({ label, interests, rows }) => ({ label, interests, students: rows })) }
+    : {}
   const agreed = request.journey.startsWith('supervisor_') ? {} : { policiesAgreed: true }
-  return { journey: request.journey, payload: { students, source, ...supervisor, ...group }, ...agreed }
+  return { journey: request.journey, payload: { students, source, ...supervisor, ...group, ...formed }, ...agreed }
 }

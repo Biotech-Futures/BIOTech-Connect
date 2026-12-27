@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import RegistrationPage from '@/views/RegistrationPage.vue'
 import {
   CSV_EXAMPLE_NOTE,
-  CSV_EXAMPLE_ROW,
+  CSV_EXAMPLE_ROWS,
   CSV_HEADERS,
   parseRegistrationCsv,
   registrationCsvTemplate,
@@ -15,12 +15,12 @@ import {
 import { REGISTRATION_GATEWAY_KEY } from '@/registration/registrationGateway'
 import { resetCsrfToken } from '@/utils/csrf'
 
-const exampleLine = CSV_HEADERS.map((header) => {
-  const value = CSV_EXAMPLE_ROW[header]
-  return /[",]/.test(value) ? `"${value}"` : value
-}).join(',')
+const exampleLines = CSV_EXAMPLE_ROWS.map((row) =>
+  CSV_HEADERS.map((header) => (/[",]/.test(row[header]) ? `"${row[header]}"` : row[header])).join(','),
+)
+const exampleLine = exampleLines.join('\r\n')
 const studentLine =
-  'Sam,Lee,sam.lee@example.test,Example High,10,Australia,NSW,Biomedical Innovations,Pat,Lee,pat.lee@example.test'
+  ',,Sam,Lee,sam.lee@example.test,Example High,10,Australia,NSW,,Biomedical Innovations,Pat,Lee,pat.lee@example.test'
 
 let posted: Array<{ url: string; body: string }> = []
 let templateAnswer: Response | null = null
@@ -94,24 +94,70 @@ describe('the example row', () => {
   it('is left out when uploaded back, and a file of only it is refused', () => {
     const both = parseRegistrationCsv(`${registrationCsvTemplate()}${exampleLine}\r\n${studentLine}\r\n`)
     expect(both.errors).toEqual([])
-    expect(both.examples).toEqual([2])
+    expect(both.examples).toEqual([2, 3, 4])
     expect(both.rows.map((row) => row.values.email)).toEqual(['sam.lee@example.test'])
 
     const alone = parseRegistrationCsv(`${registrationCsvTemplate()}${exampleLine}\r\n`)
-    expect(alone.errors).toEqual(["The file only has the template's example row. Add a row for each student."])
+    expect(alone.errors).toEqual(["The file only has the template's example rows. Add a row for each student."])
   })
 
   it('is said beside the download, and when an upload still has it', async () => {
     const wrapper = await mountCsvStep()
     expect(wrapper.get('[data-test="template-example-note"]').text()).toContain(
-      "The template has an example row (Alex Example) to show how to fill it in. It won't be registered",
+      "The template has example rows (a group of two, and a student on their own) to show how to fill it in. They won't be registered",
     )
 
     await upload(wrapper, `${registrationCsvTemplate()}${exampleLine}\r\n${studentLine}\r\n`)
 
     expect(wrapper.get('[data-test="template-example-left-out"]').text()).toBe(
-      "Row 2 is the template's example, so it won't be registered.",
+      "Rows 2, 3, 4 are the template's examples, so they won't be registered.",
     )
+    wrapper.unmount()
+  })
+})
+
+describe("a spreadsheet's groups on the page", () => {
+  type Row = { values: { group: string; group_interests: string; interests: string }; category: string }
+  const line = (name: string, group: string, areas: string) =>
+    `${group},"${areas}",${name},Lee,${name.toLowerCase()}@example.test,High School,10,Australia,NSW,,Water & Energy Tech,,,`
+  const edit = async (wrapper: VueWrapper, row: number) => {
+    await wrapper.get(`#csv-edit-${row}`).trigger('click')
+    await flushPromises()
+  }
+
+  it('are fixed for every row from any of them, and listed on Review', async () => {
+    const wrapper = await mountCsvStep()
+    const setup = wrapper.vm as unknown as { currentStep: number; forms: { supervisorCsv: { rows: Row[] } } }
+    await upload(wrapper, `${registrationCsvTemplate()}${[
+      line('Sam', 'Team A', 'Water & Energy Tech'), line('Ana', 'Team A', ''), line('Kai', '', ''),
+    ].join('\r\n')}\r\n`)
+    setup.currentStep = 1
+    await flushPromises()
+    const rows = () => setup.forms.supervisorCsv.rows
+    expect(wrapper.get('.csv-table').text()).toContain('Team A')
+    expect(rows().map((row) => row.category)).toEqual(['invalid', 'invalid', 'review-required'])
+
+    // One change to the group's areas is for everyone in it.
+    await edit(wrapper, 3)
+    expect(wrapper.find('input[name="csv-row-3-interests"]').exists()).toBe(false)
+    await wrapper.get('input[name="csv-row-3-groupInterests"][value="Space & Astrobiology"]').setValue(true)
+    expect(rows().slice(0, 2).map((row) => row.values.group_interests)).toEqual(Array(2).fill('Space & Astrobiology'))
+    expect(rows().map((row) => row.category)).not.toContain('invalid')
+
+    // Put in the group, a student takes its areas; out of it, they're gone.
+    await edit(wrapper, 4)
+    await wrapper.get('#csv-row-4-group').setValue('team a')
+    expect(rows()[2]!.values).toMatchObject({ group_interests: 'Space & Astrobiology', interests: '' })
+    await wrapper.get('#csv-row-4-group').setValue('')
+    expect(rows()[2]!.values).toMatchObject({ group_interests: '', interests: 'Water & Energy Tech' })
+    expect(wrapper.find('input[name="csv-row-4-interests"]').exists()).toBe(true)
+
+    setup.currentStep = 2
+    await flushPromises()
+    expect(wrapper.findAll('.review-section h3').map((heading) => heading.text())).toEqual([
+      'Group: Team A', 'Students not in a group',
+    ])
+    expect(wrapper.get('.review-section').text()).toContain('Space & Astrobiology')
     wrapper.unmount()
   })
 })
@@ -124,10 +170,11 @@ describe('Download example template', () => {
 
     expect(JSON.parse(posted[0]!.body)).toEqual({
       header: [
-        'First Name', 'Last Name', 'Email', 'School', 'Year Level', 'Country', 'State', 'Area(s) of Interest',
+        'Group', "Group's Area(s) of Interest", 'First Name', 'Last Name', 'Email', 'School', 'Year Level', 'Country',
+        'State', 'Gender', 'Area(s) of Interest',
         'Guardian First Name', 'Guardian Last Name', 'Guardian Email',
       ],
-      example: CSV_HEADERS.map((header) => CSV_EXAMPLE_ROW[header]),
+      examples: CSV_EXAMPLE_ROWS.map((row) => CSV_HEADERS.map((header) => row[header])),
       note: CSV_EXAMPLE_NOTE,
     })
     expect(saved.map((file) => file.name)).toEqual(['biotech-registration-template.xlsx'])
@@ -147,9 +194,11 @@ describe('Download example template', () => {
       reader.readAsText(saved[0]!.blob)
     })
     // The note has a comma, so it's quoted.
-    expect(text).toBe(`${registrationCsvTemplate()}${exampleLine},"${CSV_EXAMPLE_NOTE}"\r\n`)
-    // Uploaded back as it is: its example left out, and nothing else.
-    expect(parseRegistrationCsv(text).examples).toEqual([2])
+    expect(text).toBe(
+      `${registrationCsvTemplate()}${exampleLines.map((line) => `${line},"${CSV_EXAMPLE_NOTE}"\r\n`).join('')}`,
+    )
+    // Uploaded back as it is: its examples left out, and nothing else.
+    expect(parseRegistrationCsv(text).examples).toEqual([2, 3, 4])
     wrapper.unmount()
   })
 })

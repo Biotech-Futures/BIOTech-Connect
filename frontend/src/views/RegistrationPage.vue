@@ -779,18 +779,25 @@
                       >{{ index < CSV_HEADERS.length - 1 ? ', ' : '' }}</template
                     >
                   </p>
+                  <p>Column headers need to be in this order.</p>
+                  <!-- Set apart, a blank line above and below. -->
+                  <p class="template-groups">
+                    Students with the same <code>Group</code> (2 to 5 of them) are registered as one group.
+                    Use any name: it's only to match them up, and the group gets its own BTF name.<br />
+                    Each of them needs the same <code>Group's Area(s) of Interest</code>.<br />
+                    If the <code>Group</code> column is filled, leave the student's own
+                    <code>Area(s) of Interest</code> blank.
+                  </p>
                   <p>
-                    Column headers need to be in this order.<br />
                     If <code>Country</code> is Australia, <code>State</code> is mandatory.<br />
                     Otherwise <code>State</code> is optional.<br />
-                    <code>Area(s) of Interest</code>, <code>Guardian First Name</code>,
+                    <code>Gender</code>, <code>Area(s) of Interest</code>, <code>Guardian First Name</code>,
                     <code>Guardian Last Name</code> and <code>Guardian Email</code> are optional.<br />
                     Extra columns and rows are ignored.
                   </p>
                   <p class="template-example-note" data-test="template-example-note">
-                    The template has an example row ({{ CSV_EXAMPLE_ROW.first_name }}
-                    {{ CSV_EXAMPLE_ROW.last_name }}) to show how to fill it in. It won't be
-                    registered: leave it in or delete it.
+                    The template has example rows (a group of two, and a student on their own) to show how
+                    to fill it in. They won't be registered: leave them in or delete them.
                   </p>
                 </div>
                 <label class="csv-upload">
@@ -809,7 +816,11 @@
                   </strong>
                 </label>
                 <p v-if="csvExampleRows.length" class="template-example-note" role="status" data-test="template-example-left-out">
-                  Row {{ csvExampleRows.join(', ') }} is the template's example, so it won't be registered.
+                  {{
+                    csvExampleRows.length === 1
+                      ? `Row ${csvExampleRows[0]} is one of the template's examples, so it won't be registered.`
+                      : `Rows ${csvExampleRows.join(', ')} are the template's examples, so they won't be registered.`
+                  }}
                 </p>
                 <div v-if="csvFileErrors.length" class="server-error" role="alert">
                   <strong>The CSV could not be previewed.</strong>
@@ -1597,7 +1608,6 @@ import {
   parseRegistrationCsv,
   registrationTemplateRows,
   CSV_EXAMPLE_NOTE,
-  CSV_EXAMPLE_ROW,
   MENTOR_MAX_WORDS,
   revalidateRegistrationCsvRows,
   stateLabel,
@@ -1606,6 +1616,8 @@ import {
   wwccFor,
   type AboutYou,
   type CsvCategory,
+  csvGroupKey,
+  csvGroups,
   type CsvHeader,
   type CsvRow,
   type GuardianDetails,
@@ -1805,7 +1817,7 @@ const journeyOptions: JourneyOption[] = [
   {
     value: 'supervisor_csv',
     role: 'Supervisor / teacher',
-    title: 'Register students individually or outside of groups using a spreadsheet',
+    title: 'Register students using a spreadsheet',
     description:
       'To use this pathway, please use the prescribed template, available for download on the next page.',
     steps: [
@@ -2633,6 +2645,8 @@ const editingCsvRow = computed(() =>
   forms.supervisorCsv.rows.find((row) => row.rowNumber === editingCsvRowNumber.value),
 )
 const csvRequestPaths: Record<CsvHeader, string> = {
+  group: 'group',
+  group_interests: 'groupInterests',
   first_name: 'firstName',
   last_name: 'lastName',
   email: 'email',
@@ -2640,6 +2654,7 @@ const csvRequestPaths: Record<CsvHeader, string> = {
   year_level: 'yearLevel',
   country: 'country',
   state: 'state',
+  gender: 'gender',
   interests: 'interests',
   guardian_first_name: 'guardian.firstName',
   guardian_last_name: 'guardian.lastName',
@@ -2836,23 +2851,7 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
     // excluded), with their email and whether their guardian's given. A
     // guardian is only kept with all three of their columns.
     case 'supervisor_csv':
-      return [
-        {
-          title: 'Students',
-          items: includedCsvRows.value.map(({ values }, index) => {
-            const parts = [
-              `${values.first_name} ${values.last_name}`.trim() || 'Not provided',
-              values.email,
-              `Guardian ${
-                values.guardian_first_name && values.guardian_last_name && values.guardian_email
-                  ? 'provided'
-                  : 'deferred'
-              }`,
-            ]
-            return { label: `Student ${index + 1}`, value: parts.join(' · '), parts }
-          }),
-        },
-      ]
+      return csvReviewSections()
     case 'mentor':
       return [
         {
@@ -3008,6 +3007,36 @@ const validateStudentProfile = (student: StudentDetails, prefix: string) => {
   requireValue(`${prefix}.country`, student.country, 'Enter the student country.')
   if (isAustralia(student.country))
     requireValue(`${prefix}.state`, student.state, 'Enter the Australian state or territory.')
+}
+
+// A spreadsheet's students on Review: each group with its areas, then those on
+// their own.
+const csvReviewSections = (): ReviewSection[] => {
+  const rows = includedCsvRows.value
+  const studentRow = ({ values }: CsvRow, index: number) => {
+    const parts = [
+      `${values.first_name} ${values.last_name}`.trim() || 'Not provided',
+      values.email,
+      `Guardian ${
+        values.guardian_first_name && values.guardian_last_name && values.guardian_email ? 'provided' : 'deferred'
+      }`,
+    ]
+    return { label: `Student ${index + 1}`, value: parts.join(' · '), parts }
+  }
+  const groups = csvGroups(rows)
+  const alone = rows.filter((row) => !csvGroupKey(row.values.group))
+  return [
+    ...groups.map(({ label, interests, rows: places }) => ({
+      title: `Group: ${label}`,
+      items: [
+        ...places.map((place, index) => studentRow(rows[place]!, index)),
+        { label: "Group's Area(s) of Interest", value: interestSummary(interests) },
+      ],
+    })),
+    ...(alone.length || !groups.length
+      ? [{ title: groups.length ? 'Students not in a group' : 'Students', items: alone.map(studentRow) }]
+      : []),
+  ]
 }
 
 // Someone registering themselves: their gender, and their pronouns only when
@@ -3553,21 +3582,21 @@ const handleCsvUpload = async (event: Event) => {
   }
 }
 
-// The template, as an .xlsx: its columns, and an example row that's never
-// registered (it's left out when uploaded back). As a CSV if the server can't
+// The template, as an .xlsx: its columns, and example rows that are never
+// registered (they're left out when uploaded back). As a CSV if the server can't
 // make one.
 const downloadCsvTemplate = async () => {
-  const { header, example } = registrationTemplateRows()
+  const { header, examples } = registrationTemplateRows()
   let file: Blob
   let name = 'biotech-registration-template.xlsx'
   try {
-    file = await templateSheet(header, example, CSV_EXAMPLE_NOTE)
+    file = await templateSheet(header, examples, CSV_EXAMPLE_NOTE)
   } catch {
     const cell = (value: string) => (/[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
-    file = new Blob(
-      [`${header.map(cell).join(',')}\r\n${[...example, CSV_EXAMPLE_NOTE].map(cell).join(',')}\r\n`],
-      { type: 'text/csv;charset=utf-8' },
-    )
+    const lines = [header, ...examples.map((example) => [...example, CSV_EXAMPLE_NOTE])]
+    file = new Blob([lines.map((line) => `${line.map(cell).join(',')}\r\n`).join('')], {
+      type: 'text/csv;charset=utf-8',
+    })
     name = 'biotech-registration-template.csv'
   }
   const url = URL.createObjectURL(file)
@@ -3614,7 +3643,8 @@ const clearCsvServerErrors = (row?: CsvRow) => {
     : -1
   const prefix = row ? `supervisorCsv.rows.${index}.` : 'supervisorCsv.'
   for (const key of Object.keys(serverFieldErrors)) {
-    if (key.startsWith(prefix)) delete serverFieldErrors[key]
+    // What was wrong with a group may be put right by any row in it.
+    if (key.startsWith(prefix) || key === 'supervisorCsv.rows') delete serverFieldErrors[key]
   }
   if (!Object.keys(serverFieldErrors).length) serverError.value = ''
 }
@@ -3650,6 +3680,16 @@ const leaveCsvEditor = () => {
 
 const updateCsvRow = (row: CsvRow, values: CsvRow['values']) => {
   clearCsvServerErrors(row)
+  const key = csvGroupKey(values.group)
+  const others = forms.supervisorCsv.rows.filter((other) => other !== row && key && csvGroupKey(other.values.group) === key)
+  if (key !== csvGroupKey(row.values.group)) {
+    // Put in a group: its areas are theirs, unless it has none yet.
+    const areas = others.find((other) => other.values.group_interests)?.values.group_interests
+    if (areas) values = { ...values, group_interests: areas }
+  } else if (values.group_interests !== row.values.group_interests) {
+    // A group's areas are changed for everyone in it.
+    for (const other of others) other.values = { ...other.values, group_interests: values.group_interests }
+  }
   row.values = values
   refreshCsvRows()
 }
@@ -3660,6 +3700,7 @@ const csvCategoryLabel = (category: CsvCategory) =>
 // The file's rows on Preview, by row number; the status column has what's wrong too.
 const CSV_TABLE_COLUMNS: DataTableColumn[] = [
   { key: 'rowNumber', label: 'Row', type: 'number' },
+  { key: 'group', label: 'Group' },
   { key: 'student', label: 'Student' },
   { key: 'email', label: 'Email' },
   // Only as wide as it needs: "Valid" on its own is narrow (see .csv-issues).
@@ -3668,6 +3709,7 @@ const CSV_TABLE_COLUMNS: DataTableColumn[] = [
 const csvTableRows = computed(() =>
   forms.supervisorCsv.rows.map((row) => ({
     rowNumber: row.rowNumber,
+    group: row.values.group || '–',
     student: `${row.values.first_name} ${row.values.last_name}`.trim() || 'Missing',
     email: row.values.email || 'Missing',
     status: csvCategoryLabel(row.category),
@@ -4774,6 +4816,12 @@ form,
    column name as code. */
 .template-download p + p {
   margin-top: 0.75rem;
+}
+
+/* One line of the text around it. */
+.template-download .template-groups,
+.template-download .template-groups + p {
+  margin-top: 1.52em;
 }
 
 .template-download code {
