@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 # How long a kept email is tried for, every 10 minutes.
 WAIT_FOR = timedelta(days=3)
 # Their codes and links expire within minutes: a late copy would only confuse.
-NEVER_WAIT = frozenset({"login_code", "password_reset"})
+NEVER_WAIT = frozenset({"login_code", "password_reset", "registration_code"})
 # How long an email that failed is kept for Resend.
 MISSED_FOR = timedelta(days=30)
 # The emails whose Resend builds them again, so a copy isn't kept for it.

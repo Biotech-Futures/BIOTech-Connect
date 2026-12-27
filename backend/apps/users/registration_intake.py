@@ -39,6 +39,7 @@ from .models import (
     StudentProfile, StudentSupervisor, SupervisorProfile, User, UserInterest,
 )
 from .profile_images import save_profile_image, validate_profile_image
+from .registration_code import HEADER as CODE_HEADER, EmailCodeNeeded, closed_while_confirming, confirm_email, send_code
 from .returning import restart_guardian_permission, returning_student
 from .serializers import (
     GUARDIAN_TOGETHER, REGISTRATION_OVERRIDES, UNKNOWN_OVERRIDE, StrictBooleanField, UserRegisterBodySerializer,
@@ -452,6 +453,21 @@ def check_previous(key, digest):
     return previous
 
 
+def limit_submissions(request) -> None:
+    """At most so many registrations sent from one connection in 15 minutes.
+    One sent again with its email's code (``registration_code``) is counted
+    apart, so confirming an address isn't a second registration."""
+    from apps.services.views import _bump_window, _window_retry_after
+
+    from .views import REGISTRATION_PER_IP_LIMIT, REGISTRATION_WINDOW_SECONDS, _client_ip
+
+    kind = "registration_confirm_ip" if request.headers.get(CODE_HEADER) else "registration_ip"
+    key = f"{kind}:{_client_ip(request)}"
+    if cache.get(key, 0) >= REGISTRATION_PER_IP_LIMIT:
+        raise Throttled(wait=_window_retry_after(key, REGISTRATION_WINDOW_SECONDS))
+    _bump_window(key, REGISTRATION_WINDOW_SECONDS)
+
+
 def current_window(*, lock=False):
     """The challenge year's registration window, made the first time it's needed."""
     window, _ = RegistrationWindow.objects.get_or_create(year=current_cohort())
@@ -777,6 +793,16 @@ def save_group(users, payload, actor, *, joining=None):
 
 
 def register(request):
+    """Save a registration and answer with its receipt; or, for someone
+    registering themselves who hasn't confirmed their email address, save
+    nothing and email them a code (``registration_code``)."""
+    try:
+        return _register(request)
+    except EmailCodeNeeded as needed:
+        return send_code(request, needed)
+
+
+def _register(request):
     raw = request.data
     if request.content_type.startswith("multipart/"):
         if len(raw.getlist("request")) != 1 or set(raw) - {"request"} - set(request.FILES):
@@ -881,12 +907,7 @@ def register(request):
     previous = check_previous(key, digest)
     if previous:
         return Response(receipt(previous))
-    from .views import _client_ip, REGISTRATION_PER_IP_LIMIT, REGISTRATION_WINDOW_SECONDS
-    rate_key = f"registration_ip:{_client_ip(request)}"
-    attempts = cache.get(rate_key, 0)
-    if attempts >= REGISTRATION_PER_IP_LIMIT:
-        raise Throttled(wait=REGISTRATION_WINDOW_SECONDS)
-    cache.set(rate_key, attempts + 1, REGISTRATION_WINDOW_SECONDS)
+    limit_submissions(request)
     created_files = []
     try:
         with transaction.atomic():
@@ -901,6 +922,9 @@ def register(request):
             # Closed by its dates: but for a late link, or a supervisor let
             # register their students after it closes.
             after_close = journey in SUPERVISOR_JOURNEYS and registers_after_close(request.user)
+            # A student registering themselves confirms their email address.
+            confirming = not legacy and journey not in SUPERVISOR_JOURNEYS
+            after_close = after_close or (confirming and closed_while_confirming(students[0]["email"], window, now))
             if not window.is_open(now) and invitation is None and not after_close:
                 raise serializers.ValidationError({"detail": "Registration is closed. Contact an administrator for a late link."})
             # A student joining a group by its code: checked before anything's saved.
@@ -962,6 +986,8 @@ def register(request):
                 raise serializers.ValidationError(errors)
             if warnings:
                 raise RegistrationWarnings(warnings)
+            if confirming:
+                confirm_email(request, students[0]["email"], students[0]["firstName"], now)
             from .views import _registered_by
             if legacy:
                 provenance[0] = _registered_by(raw["body"].get("RegisteredBy"))

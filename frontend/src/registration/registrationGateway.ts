@@ -89,6 +89,16 @@ export interface RegistrationWarning {
   message: string
 }
 
+/** Ready to save but for the code emailed to whoever's registering. */
+export interface RegistrationEmailCode {
+  email: string
+  /** Whether it was emailed now. Asked for too often it isn't: the one they
+   *  have still works. */
+  sent: boolean
+  /** Seconds until it can be sent again. */
+  resendIn: number
+}
+
 export type RegistrationGatewayResult =
   | { ok: true; receipt: RegistrationReceipt }
   | {
@@ -96,6 +106,8 @@ export type RegistrationGatewayResult =
       message: string
       fieldErrors?: Record<string, string>
       warnings?: RegistrationWarning[]
+      /** Nothing's wrong: they confirm their email address first. */
+      confirmEmail?: RegistrationEmailCode
     }
 
 export interface RegistrationSubmitOptions {
@@ -103,6 +115,8 @@ export interface RegistrationSubmitOptions {
   attachments?: Record<string, File>
   invitationToken?: string
   idempotencyKey?: string
+  /** The code emailed to them, to confirm their address (confirmEmail). */
+  emailCode?: string
   overrides?: Record<string, boolean>
   /** An admin's students' supervisor, by their email, on a supervisor
    *  journey (Management > Registration); only one that was chosen. */

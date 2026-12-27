@@ -15,7 +15,8 @@ password and go on to their profile. As for students, the registration dates
 apply (late links stay student only), an email with an account is refused
 (but a mentor's back for a later year, which comes back active: see
 ``apps.users.returning``), the same request sent again gets the same receipt
-(its Idempotency-Key), and a registration email is sent once it's saved
+(its Idempotency-Key), nothing is saved until they confirm their email with a
+code (``registration_code``), and a registration email is sent once it's saved
 (``registration_mentor``).
 """
 from __future__ import annotations
@@ -26,12 +27,10 @@ import re
 import uuid
 from datetime import date, datetime
 
-from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.exceptions import Throttled
 from rest_framework.response import Response
 
 from apps.common.role_names import ROLE_MENTOR, get_role_by_name
@@ -42,9 +41,10 @@ from .gender import gender_errors, gender_of
 from .models import AreasOfInterest, MentorProfile, RegistrationSubmission, User, UserInterest
 from .guardian_consent import decode_signature
 from .models.mentor_availability import MentorAvailability
+from .registration_code import closed_while_confirming, confirm_email
 from .registration_intake import (
-    PhotoMetadataInput, RegistrationWarnings, StrictInput, check_previous, current_window, error_fields, own_photo,
-    receipt, require_policies, resolve_location,
+    PhotoMetadataInput, RegistrationWarnings, StrictInput, check_previous, current_window, error_fields, limit_submissions,
+    own_photo, receipt, require_policies, resolve_location,
     token_hash,
     valid_invitation,
 )
@@ -345,8 +345,6 @@ def mentor_warnings(mentor: dict, answers) -> list[dict]:
 def register_mentor(request, raw: dict) -> Response:
     """Save a mentor's registration and answer with its receipt (see the
     module's notes): 201, or 200 for the same request sent again."""
-    from .views import REGISTRATION_PER_IP_LIMIT, REGISTRATION_WINDOW_SECONDS, _client_ip
-
     parser = MentorIntakeInput(data=raw)
     if not parser.is_valid():
         errors = error_fields(parser.errors)
@@ -372,11 +370,7 @@ def register_mentor(request, raw: dict) -> Response:
     previous = check_previous(key, digest)
     if previous:
         return Response(receipt(previous))
-    rate_key = f"registration_ip:{_client_ip(request)}"
-    attempts = cache.get(rate_key, 0)
-    if attempts >= REGISTRATION_PER_IP_LIMIT:
-        raise Throttled(wait=REGISTRATION_WINDOW_SECONDS)
-    cache.set(rate_key, attempts + 1, REGISTRATION_WINDOW_SECONDS)
+    limit_submissions(request)
     created_file = None
     try:
         with transaction.atomic():
@@ -387,7 +381,7 @@ def register_mentor(request, raw: dict) -> Response:
             now = timezone.now()
             # Late links are a student's own: one given here is refused.
             valid_invitation(raw_token, window, now, journey=JOURNEY)
-            if not window.is_open(now):
+            if not window.is_open(now) and not closed_while_confirming(mentor["email"], window, now):
                 raise serializers.ValidationError({"detail": "Registration is closed. Contact an administrator."})
             if mentor_email_taken(mentor["email"], window):
                 raise _taken()
@@ -399,6 +393,7 @@ def register_mentor(request, raw: dict) -> Response:
             warnings = mentor_warnings(mentor, answers)
             if warnings:
                 raise RegistrationWarnings(warnings)
+            confirm_email(request, mentor["email"], mentor["firstName"], now)
             returning = returning_mentor(mentor["email"], window)
             user = save_mentor(mentor, now, returning=returning)
             User.objects.filter(pk=user.pk).update(policies_agreed_at=now)

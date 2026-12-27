@@ -114,7 +114,13 @@ const GROUPS: [string, string[]][] = [
   // Someone registering themselves; then by whom someone else was registered.
   [
     'Self registration',
-    ['registration_student', 'registration_group', 'registration_mentor', 'registration_new_supervisor']
+    [
+      'registration_code',
+      'registration_student',
+      'registration_group',
+      'registration_mentor',
+      'registration_new_supervisor'
+    ]
   ],
   ['Registered by student', ['registration_named_supervisor']],
   [

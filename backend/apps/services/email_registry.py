@@ -187,7 +187,26 @@ EMAIL_TYPES = (
             *_BRAND_TAGS,
         ),
     ),
-    # Registration: sent once someone registers (apps.users.registration_emails).
+    # Registration: to confirm their email address first (apps.users.registration_code),
+    # then sent once someone registers (apps.users.registration_emails).
+    EmailType(
+        key="registration_code",
+        name="Confirm your email (to someone registering)",
+        description=(
+            "Sent to a student, mentor or supervisor who registers themselves, with the code that "
+            "confirms their email address. Their registration is saved once they enter it."
+        ),
+        default_subject="{{ brand_name }}: Confirm your email",
+        default_template="emails/registration_code.html",
+        locked=True,
+        merge_tags=(
+            _FIRST_NAME,
+            MergeTag("year", "Competition year", "2026", "YEAR"),
+            MergeTag("otp_code", "Six-digit code to confirm their email", "123456", "OTP_CODE"),
+            MergeTag("expiry_minutes", "Minutes until the code expires", "10", "EXPIRY_MINUTES"),
+            *_BRAND_TAGS,
+        ),
+    ),
     EmailType(
         key="registration_student",
         name="Registration confirmation (to student)",

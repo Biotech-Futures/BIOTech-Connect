@@ -588,6 +588,7 @@ CORS_ALLOW_HEADERS = [
     *default_headers,
     "idempotency-key",
     "x-registration-invitation",
+    "x-registration-code",
 ]
 
 # Response headers the SPA is allowed to read on cross-origin fetches.

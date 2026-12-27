@@ -118,6 +118,19 @@
       </section>
     </div>
 
+    <!-- Submitted by someone registering themselves: the code emailed to
+         them, before it's saved. -->
+    <div v-else-if="confirming" class="setup-layout">
+      <ConfirmEmail
+        :asked="confirming"
+        :busy="isSubmitting"
+        :error="confirmError"
+        @confirm="sendConfirming"
+        @resend="sendConfirming()"
+        @change="changeEmail"
+      />
+    </div>
+
     <!-- Closed by its dates (Management > Registration): to the
          public, but for a late link; to a supervisor, unless let register
          after them. -->
@@ -1541,6 +1554,7 @@ import {
   useUniversityNames,
 } from '@/registration/useLocationOptions'
 import { useEmailPrecheck } from '@/registration/useEmailPrecheck'
+import ConfirmEmail from '@/components/registration/ConfirmEmail.vue'
 import EmailCheckProgress from '@/components/registration/EmailCheckProgress.vue'
 import EmailBoxError from '@/components/registration/EmailBoxError.vue'
 import EmailCheckNote from '@/components/registration/EmailCheckNote.vue'
@@ -1551,8 +1565,12 @@ import { MENTOR_BACKGROUND_OPTIONS } from '@/utils/userOptions'
 import {
   buildRegistrationRequest,
   REGISTRATION_GATEWAY_KEY,
+  type RegistrationEmailCode,
   type RegistrationGateway,
+  type RegistrationGatewayResult,
   type RegistrationReceipt,
+  type RegistrationRequest,
+  type RegistrationSubmitOptions,
   type RegistrationWarning,
 } from '@/registration/registrationGateway'
 import {
@@ -2202,6 +2220,11 @@ const boxEmail = (path: string): string => {
 const warningSummaryRef = ref<HTMLElement | null>(null)
 const isSubmitting = ref(false)
 const success = ref<RegistrationReceipt | null>(null)
+// Someone registering themselves, waiting for the code emailed to them: what
+// was submitted, to send again with it.
+const confirming = ref<RegistrationEmailCode | null>(null)
+const confirmError = ref('')
+let submitted: { request: RegistrationRequest; options: RegistrationSubmitOptions; asGroup: boolean } | null = null
 // Register one student, once registered: "Registration successful: Amy Chen
 // (amy@example.com) is registered." Gone when they leave it.
 const registeredNote = ref('')
@@ -3746,72 +3769,15 @@ const submitRegistration = async () => {
       supervisorEmail: supervisorEmail || undefined,
     })
     const attachments = chosenPhoto()
-    const result = await registrationGateway.submit(request, {
+    const options: RegistrationSubmitOptions = {
       ...(Object.keys(attachments).length ? { attachments } : {}),
       invitationToken: invitationToken.value,
       idempotencyKey: submissionKey,
-      overrides: warningOverrides.value,
+      overrides: { ...warningOverrides.value },
       supervisorEmail: supervisorEmail || undefined,
-    })
-    clearServerErrors()
-    if (!result.ok) {
-      if (result.warnings?.length) {
-        registrationWarnings.value = asGroup
-          ? result.warnings.map((warning) => ({
-              ...warning,
-              field: fromOneStudentGroup(warning.field),
-            }))
-          : result.warnings
-        Object.keys(warningAcknowledgements).forEach((key) => delete warningAcknowledgements[key])
-        await nextTick()
-        warningSummaryRef.value?.focus({ preventScroll: true })
-        return
-      }
-      const fieldErrors = asGroup
-        ? Object.fromEntries(
-            Object.entries(result.fieldErrors || {}).map(([path, message]) => [
-              fromOneStudentGroup(path),
-              message,
-            ]),
-          )
-        : result.fieldErrors || {}
-      Object.assign(serverFieldErrors, fieldErrors)
-      serverError.value = result.message
-      // Their own email refused only now (its check couldn't be done, or the
-      // account is newer): checked again, for whether they can sign in instead.
-      const selfBox = selfBoxes[journey.value]?.()
-      if (selfBox && fieldErrors[selfBox.field]) void emailChecks.recheck(selfBox)
-      const errorStep = earliestRegistrationErrorStep(journey.value, Object.keys(fieldErrors))
-      if (errorStep !== null) currentStep.value = Math.min(errorStep, steps.value.length - 1)
-      if (journey.value === 'supervisor_csv') {
-        const rowKey = Object.keys(fieldErrors).find((key) =>
-          /^supervisorCsv\.rows\.\d+\./.test(key),
-        )
-        if (rowKey)
-          editingCsvRowNumber.value =
-            includedCsvRows.value[Number(rowKey.split('.')[2])]?.rowNumber ?? null
-      }
-      await focusErrors()
-      return
     }
-    if (journey.value === 'supervisor_individual' && !asGroup) {
-      // On its own: straight back to an empty form, saying who was registered.
-      const { student } = forms.supervisorIndividual
-      const who = `${studentName(student)} (${student.email.trim()})`
-      startAnotherRegistration()
-      registeredNote.value = `Registration successful: ${who} is registered.`
-      return
-    }
-    // Someone registering themselves sets their password next, instead of
-    // seeing the registration complete.
-    if (result.receipt.passwordToken && !isSupervisorMode.value && router) {
-      holdRegistrationPassword(result.receipt.passwordToken, journey.value === 'mentor')
-      clearDraft()
-      await router.push(REGISTRATION_PASSWORD_PATH)
-      return
-    }
-    success.value = result.receipt
-    scrollToTop()
+    submitted = { request, options, asGroup }
+    await finishSubmitting(await registrationGateway.submit(request, options), asGroup)
   } catch (error) {
     serverError.value =
       error instanceof Error ? error.message : 'The registration service could not be reached.'
@@ -3820,6 +3786,118 @@ const submitRegistration = async () => {
   } finally {
     isSubmitting.value = false
   }
+}
+
+// What was submitted, sent again: with the code they entered, or without one
+// for it to be emailed again.
+const sendConfirming = async (emailCode?: string) => {
+  if (!submitted || isSubmitting.value) return
+  confirmError.value = ''
+  isSubmitting.value = true
+  try {
+    const { request, options, asGroup } = submitted
+    const result = await registrationGateway.submit(request, { ...options, ...(emailCode ? { emailCode } : {}) })
+    const fields = result.ok ? [] : Object.keys(result.fieldErrors ?? {})
+    if (!result.ok && !result.confirmEmail && !result.warnings?.length && fields.every((field) => field === 'emailCode')) {
+      // The code's wrong, or it couldn't be sent: still here to try again.
+      confirmError.value = result.fieldErrors?.emailCode || result.message
+      return
+    }
+    await finishSubmitting(result, asGroup)
+  } catch (error) {
+    confirmError.value = error instanceof Error ? error.message : 'The registration service could not be reached.'
+  } finally {
+    isSubmitting.value = false
+  }
+}
+
+// Back to the form as it was, at their email.
+const changeEmail = async () => {
+  confirming.value = null
+  confirmError.value = ''
+  submitted = null
+  const field = journey.value ? selfBoxes[journey.value]?.()?.field : undefined
+  if (!journey.value || !field) return
+  currentStep.value = earliestRegistrationErrorStep(journey.value, [field]) ?? 0
+  scrollToTop()
+  await nextTick()
+  const box = document.getElementById(field.replace(/\./g, '-')) as HTMLInputElement | null
+  box?.focus({ preventScroll: true })
+  box?.select()
+}
+
+// What the server answered: something to correct or confirm, or it's saved.
+const finishSubmitting = async (result: RegistrationGatewayResult, asGroup: boolean) => {
+  if (!journey.value) return
+  clearServerErrors()
+  if (!result.ok) {
+    if (result.confirmEmail) {
+      const first = !confirming.value
+      confirming.value = result.confirmEmail
+      if (first) scrollToTop()
+      return
+    }
+    // Something in the form after all: shown there.
+    confirming.value = null
+    if (result.warnings?.length) {
+      registrationWarnings.value = asGroup
+        ? result.warnings.map((warning) => ({
+            ...warning,
+            field: fromOneStudentGroup(warning.field),
+          }))
+        : result.warnings
+      Object.keys(warningAcknowledgements).forEach((key) => delete warningAcknowledgements[key])
+      await nextTick()
+      warningSummaryRef.value?.focus({ preventScroll: true })
+      return
+    }
+    const fieldErrors = asGroup
+      ? Object.fromEntries(
+          Object.entries(result.fieldErrors || {}).map(([path, message]) => [
+            fromOneStudentGroup(path),
+            message,
+          ]),
+        )
+      : result.fieldErrors || {}
+    Object.assign(serverFieldErrors, fieldErrors)
+    serverError.value = result.message
+    // Their own email refused only now (its check couldn't be done, or the
+    // account is newer): checked again, for whether they can sign in instead.
+    const selfBox = selfBoxes[journey.value]?.()
+    if (selfBox && fieldErrors[selfBox.field]) void emailChecks.recheck(selfBox)
+    const errorStep = earliestRegistrationErrorStep(journey.value, Object.keys(fieldErrors))
+    if (errorStep !== null) currentStep.value = Math.min(errorStep, steps.value.length - 1)
+    if (journey.value === 'supervisor_csv') {
+      const rowKey = Object.keys(fieldErrors).find((key) =>
+        /^supervisorCsv\.rows\.\d+\./.test(key),
+      )
+      if (rowKey)
+        editingCsvRowNumber.value =
+          includedCsvRows.value[Number(rowKey.split('.')[2])]?.rowNumber ?? null
+    }
+    await focusErrors()
+    return
+  }
+  if (journey.value === 'supervisor_individual' && !asGroup) {
+    // On its own: straight back to an empty form, saying who was registered.
+    const { student } = forms.supervisorIndividual
+    const who = `${studentName(student)} (${student.email.trim()})`
+    startAnotherRegistration()
+    registeredNote.value = `Registration successful: ${who} is registered.`
+    return
+  }
+  // Someone registering themselves sets their password next, instead of
+  // seeing the registration complete.
+  if (result.receipt.passwordToken && !isSupervisorMode.value && router) {
+    holdRegistrationPassword(result.receipt.passwordToken, journey.value === 'mentor')
+    clearDraft()
+    await router.push(REGISTRATION_PASSWORD_PATH)
+    return
+  }
+  success.value = result.receipt
+  confirming.value = null
+  submitted = null
+  scrollToTop()
 }
 
 const scrollToTop = () => {
@@ -3843,6 +3921,9 @@ const resetRegistration = () => {
   currentStep.value = 0
   maxReachedStep.value = 0
   success.value = null
+  confirming.value = null
+  confirmError.value = ''
+  submitted = null
   serverError.value = ''
   csvFileErrors.value = []
   editingCsvRowNumber.value = null
@@ -3986,6 +4067,7 @@ watch(journey, () => {
   margin-bottom: 36px;
   padding: 1rem;
   border: 1px solid #9c7940;
+  border-radius: 8px;
   background: #fff8e8;
   color: #543f1e;
   overflow-wrap: anywhere;
@@ -4001,12 +4083,19 @@ watch(journey, () => {
   align-items: flex-start;
   gap: 0.75rem;
   margin-block-start: 1rem;
+  line-height: 1.6;
   cursor: pointer;
 }
 
+/* As the policies' box: centred on the first line of its text. */
 .registration-warnings input {
   flex: none;
-  margin-block-start: 0.2rem;
+  width: 1.0625rem;
+  height: 1.0625rem;
+  margin: calc((1.6em - 1.0625rem) / 2) 0 0;
+  font-size: inherit;
+  accent-color: var(--registration-green);
+  cursor: pointer;
 }
 
 /* Confirm all: set apart from the warnings it ticks. */

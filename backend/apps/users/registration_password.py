@@ -1,5 +1,6 @@
 """Setting a password straight after registering. A student, mentor or
-supervisor who registers themselves gets, with their receipt, a token for
+supervisor who registers themselves confirms their email address with a code
+(``registration_code``), and then gets, with their receipt, a token for
 their account (``passwordToken``); the page they're taken to next sends it
 back with the password they choose. A student someone else registers (a
 teammate, their supervisor or an admin) is emailed a link with one instead

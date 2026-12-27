@@ -528,6 +528,7 @@ RECIPIENTS: dict[str, Recipients] = {
     "login_code": _EVERYONE,
     "password_reset": _EVERYONE,
     "password_changed": _EVERYONE,
+    "registration_code": Recipients(_everyone, _registration_context),
     "registration_student": Recipients(_students, _registration_context),
     "registration_group": Recipients(_students, _registered_by_others_context),
     "registration_by_supervisor": Recipients(_students, _registered_by_supervisor_context),

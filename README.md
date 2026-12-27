@@ -19,7 +19,7 @@ The mentoring platform for **BIOTech Futures**. School students work in teams wi
 
 | Area | What people do there |
 |---|---|
-| Registration | Students, mentors and supervisors register. Guardians give consent through an emailed link. |
+| Registration | Students, mentors and supervisors register, confirming their email with a code. Guardians give consent through an emailed link. |
 | Groups | Teams of students with a mentor, formed by hand or by the matching tools. Each has chat, tasks, a plan and online meetings with shared notes. |
 | Submissions | Teams draft and submit their entry: answers, poster, report and prototype. Finalists also submit slides. |
 | Grading and results | Markers score entries. Admins release marks and certificates and send the results emails. |

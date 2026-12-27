@@ -279,7 +279,9 @@ def update_email_template(
     email_type = get_email_type(key)
 
     if fields.get("enabled") is False and email_type.locked:
-        reason = "signing in" if email_type.key == "login_code" else "account security"
+        reason = {"login_code": "signing in", "registration_code": "registering"}.get(
+            email_type.key, "account security"
+        )
         return {
             "msg": f"The '{email_type.name}' email is required for {reason} "
             + "and cannot be switched off.",

@@ -9,7 +9,8 @@ as any other to register their students. This year's students who named
 their email as their supervisor before it was a supervisor's become theirs.
 As for a mentor, the registration dates apply (late links stay student only),
 an email with an account is refused, the same request sent again gets the
-same receipt (its Idempotency-Key), and a registration email is sent once
+same receipt (its Idempotency-Key), nothing is saved until they confirm their
+email with a code (``registration_code``), and a registration email is sent once
 it's saved (``registration_new_supervisor``). A photo comes as a student's
 does: the JSON in a multipart ``request``, the file as ``supervisor``.
 """
@@ -19,12 +20,10 @@ import hashlib
 import json
 import uuid
 
-from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.exceptions import Throttled
 from rest_framework.response import Response
 
 from apps.common.role_names import ROLE_SUPERVISOR, get_role_by_name
@@ -38,8 +37,10 @@ from .models import (
 )
 from .profile_images import save_profile_image
 from .returning import returning_self_supervisor
+from .registration_code import closed_while_confirming, confirm_email
 from .registration_intake import (
-    PhotoMetadataInput, RegistrationWarnings, StrictInput, check_previous, current_window, error_fields, own_photo, receipt,
+    PhotoMetadataInput, RegistrationWarnings, StrictInput, check_previous, current_window, error_fields, limit_submissions,
+    own_photo, receipt,
     require_policies, resolve_location, token_hash,
     valid_invitation,
 )
@@ -199,8 +200,6 @@ def supervisor_warnings(supervisor: dict, answers) -> list[dict]:
 def register_supervisor(request, raw: dict) -> Response:
     """Save a supervisor's registration and answer with its receipt (see the
     module's notes): 201, or 200 for the same request sent again."""
-    from .views import REGISTRATION_PER_IP_LIMIT, REGISTRATION_WINDOW_SECONDS, _client_ip
-
     parser = SupervisorIntakeInput(data=raw)
     if not parser.is_valid():
         errors = error_fields(parser.errors)
@@ -228,11 +227,7 @@ def register_supervisor(request, raw: dict) -> Response:
     previous = check_previous(key, digest)
     if previous:
         return Response(receipt(previous))
-    rate_key = f"registration_ip:{_client_ip(request)}"
-    attempts = cache.get(rate_key, 0)
-    if attempts >= REGISTRATION_PER_IP_LIMIT:
-        raise Throttled(wait=REGISTRATION_WINDOW_SECONDS)
-    cache.set(rate_key, attempts + 1, REGISTRATION_WINDOW_SECONDS)
+    limit_submissions(request)
     created_file = None
     try:
         with transaction.atomic():
@@ -243,7 +238,7 @@ def register_supervisor(request, raw: dict) -> Response:
             now = timezone.now()
             # Late links are a student's own: one given here is refused.
             valid_invitation(raw_token, window, now, journey=JOURNEY)
-            if not window.is_open(now):
+            if not window.is_open(now) and not closed_while_confirming(supervisor["email"], window, now):
                 raise serializers.ValidationError({"detail": "Registration is closed. Contact an administrator."})
             if supervisor_email_taken(supervisor["email"]):
                 raise _taken()
@@ -255,6 +250,7 @@ def register_supervisor(request, raw: dict) -> Response:
             warnings = supervisor_warnings(supervisor, answers)
             if warnings:
                 raise RegistrationWarnings(warnings)
+            confirm_email(request, supervisor["email"], supervisor["firstName"], now)
             user = save_supervisor(supervisor, now, returning=returning_self_supervisor(supervisor["email"]))
             User.objects.filter(pk=user.pk).update(policies_agreed_at=now)
             link_nominating_students(SupervisorProfile.objects.get(user=user), window, supervisor["relationship"])

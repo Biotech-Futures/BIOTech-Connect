@@ -79,6 +79,36 @@ describe('HTTP registration gateway', () => {
       expect(headers.get('X-Registration-Invitation')).toBe('signed-token')
     }
   })
+  it('is asked for the code emailed to them, then sends the same request with it', async () => {
+    const request = buildRegistrationRequest('student_individual', createRegistrationForms())
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ confirmEmail: { email: 'a@example.com', sent: true, resendIn: 60 } }), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    const gateway = createHttpRegistrationGateway({ endpoint, fetchImpl, ensureCsrf })
+    expect(await gateway.submit(request, { idempotencyKey: retryKey })).toEqual({
+      ok: false,
+      message: 'Confirm your email to finish registering.',
+      confirmEmail: { email: 'a@example.com', sent: true, resendIn: 60 },
+    })
+    await gateway.submit(request, { idempotencyKey: retryKey, emailCode: '123456' })
+    const [first, second] = fetchImpl.mock.calls.map(([, init]) => init!)
+    expect((first!.headers as Headers).has('X-Registration-Code')).toBe(false)
+    expect((second!.headers as Headers).get('X-Registration-Code')).toBe('123456')
+    expect((second!.headers as Headers).get('Idempotency-Key')).toBe(retryKey)
+    expect(second!.body).toBe(first!.body)
+  })
+  it('does not take any other 202 for a saved registration', async () => {
+    const request = buildRegistrationRequest('student_individual', createRegistrationForms())
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response('{}', { status: 202 }))
+    const gateway = createHttpRegistrationGateway({ endpoint, fetchImpl, ensureCsrf })
+    const result = await gateway.submit(request, { idempotencyKey: retryKey })
+    expect(result.ok).toBe(false)
+    expect(result).not.toHaveProperty('confirmEmail')
+  })
   it("keeps a supervisor's receipt's password token", async () => {
     const request = buildRegistrationRequest('supervisor', createRegistrationForms())
     const fetchImpl = vi.fn<typeof fetch>(async () =>

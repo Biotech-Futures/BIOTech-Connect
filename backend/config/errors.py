@@ -196,6 +196,12 @@ class LoginSendRateLimited(_RetryAfterMixin, APIException):
     default_code = "login_send_rate_limited"
 
 
+class RegistrationCodeRateLimited(_RetryAfterMixin, APIException):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    default_detail = "Too many codes have been sent to confirm this registration. Try again later."
+    default_code = "registration_code_rate_limited"
+
+
 class WeakPassword(APIException):
     """Surfaces failures from AUTH_PASSWORD_VALIDATORS as field errors."""
     status_code = status.HTTP_400_BAD_REQUEST

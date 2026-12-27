@@ -79,7 +79,8 @@ logger = logging.getLogger(__name__)
 # Mirrors the per-IP throttle pattern in apps/services/views.py so anonymous
 # registration cannot be used to enumerate the user table or to script bulk
 # StudentProfile creation. Tuned generously since real registrations are slow.
-REGISTRATION_PER_IP_LIMIT = 10
+# A class registering at school shares one connection.
+REGISTRATION_PER_IP_LIMIT = 100
 REGISTRATION_WINDOW_SECONDS = 900  # 15 min
 
 

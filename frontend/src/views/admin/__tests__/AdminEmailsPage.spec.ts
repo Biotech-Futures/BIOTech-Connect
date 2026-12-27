@@ -771,6 +771,7 @@ describe('AdminEmailsPage', () => {
   it("groups Registration's emails by who registered", async () => {
     // As the registry lists them.
     const keys = [
+      'registration_code',
       'registration_student',
       'registration_group',
       'registration_mentor',
@@ -788,7 +789,7 @@ describe('AdminEmailsPage', () => {
     expect(items).toEqual([
       'Registration',
       'Self',
-      ...keys.slice(0, 4),
+      ...keys.slice(0, 5),
       'Registered',
       'registration_named_supervisor',
       'Registered',
@@ -988,6 +989,25 @@ describe('AdminEmailsPage', () => {
     await flushPromises()
 
     expect(testSendSystemEmailTemplate).toHaveBeenCalledWith('password_reset', { to: 'tester@example.com' })
+  })
+
+  it("test sends a registration's code, though it can't be switched off", async () => {
+    vi.mocked(fetchSystemEmailTemplates).mockResolvedValue([
+      buildTemplate({ key: 'registration_code', name: 'Confirm your email', locked: true })
+    ])
+    vi.mocked(fetchSystemEmailTestRecipients).mockResolvedValue([{ value: '3', label: '(BTF3) Cai Chen' }])
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-test="send-direct"]').text()).toContain('Its code stays a sample')
+    const control = wrapper.find('[data-test="test-email"]')
+    await control.find('.email-editor__test-to').setValue('tester@example.com')
+    const send = control.findAll('button').find((button) => button.text() === 'Send Test')!
+    expect(send.find('.fa-lock').exists()).toBe(false)
+    await send.trigger('click')
+    await flushPromises()
+    expect(testSendSystemEmailTemplate).toHaveBeenCalledWith(
+      'registration_code',
+      expect.objectContaining({ to: 'tester@example.com' })
+    )
   })
 
   it('loads the list again for each email picked', async () => {

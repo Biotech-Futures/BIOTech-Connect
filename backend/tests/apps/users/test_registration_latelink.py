@@ -24,6 +24,8 @@ from apps.users.models import (
 )
 from apps.users.registration_intake import invitation_token, save_student, token_hash
 from apps.users.serializers import UserRegisterBodySerializer, UserSerializer
+from apps.users.views import REGISTRATION_PER_IP_LIMIT
+from tests.apps.users.confirming_client import ConfirmingClient
 
 
 INTAKE = "/api/v1/registration"
@@ -59,7 +61,7 @@ class RegistrationSetup:
     def setUp(self):
         super().setUp()
         cache.clear()
-        self.client = APIClient()
+        self.client = ConfirmingClient()
         self.staff = User.objects.create_user(
             email="staff@example.com", password="staff-test-password", is_staff=True,
             first_name="Staff", last_name="Member",
@@ -429,7 +431,8 @@ class IntakeTests(RegistrationSetup, TestCase):
         token = client.get("/api/v1/services/csrf/").json()["csrfToken"]
         response = client.post(INTAKE, self.body, format="json", HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
                                HTTP_X_CSRFTOKEN=token)
-        self.assertEqual(response.status_code, 201, response.data)
+        # Taken: ready to save, once its email's confirmed.
+        self.assertEqual(response.status_code, 202, response.data)
 
     def test_cross_origin_preflight_allows_gateway_headers(self):
         response = self.client.options(
@@ -484,7 +487,7 @@ class IntakeTests(RegistrationSetup, TestCase):
     def test_rate_limit_still_applies_but_does_not_block_receipt_retry(self):
         key = uuid.uuid4()
         original = self.submit(key=key)
-        cache.set("registration_ip:127.0.0.1", 10)
+        cache.set("registration_ip:127.0.0.1", REGISTRATION_PER_IP_LIMIT)
         self.assertEqual(self.submit().status_code, 429)
         retry = self.submit(key=key)
         self.assertEqual(retry.status_code, 200)

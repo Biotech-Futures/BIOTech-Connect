@@ -18,7 +18,6 @@ from apps.submissions.services import current_cohort
 from apps.users.models import (
     MentorProfile, RegistrationSubmission, StudentProfile, StudentSupervisor, SupervisorProfile, User,
 )
-from apps.users.views import REGISTRATION_PER_IP_LIMIT
 from tests.apps.users.test_registration_latelink import INTAKE, RegistrationSetup
 from tests.apps.users.test_registration_mentor import mentor_body
 
@@ -166,8 +165,10 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
         self.assertEqual(changed.status_code, 409)
         self.assertEqual(User.objects.filter(email="teacher@example.com").count(), 1)
 
+    @patch("apps.users.views.REGISTRATION_PER_IP_LIMIT", 2)
     def test_each_registration_counts_toward_the_per_ip_limit(self):
-        for index in range(REGISTRATION_PER_IP_LIMIT):
+        # Confirming its email isn't a second one.
+        for index in range(2):
             response, _ = self.register(supervisor_body(email=f"teacher{index}@example.com"))
             self.assertEqual(response.status_code, 201, response.data)
         response, _ = self.register(supervisor_body(email="one-more@example.com"))

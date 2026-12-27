@@ -171,7 +171,7 @@ const prepareSupervisorStudent = async (wrapper: VueWrapper) => {
 
 const submit = async (wrapper: VueWrapper) => {
   await submitForm(wrapper)
-  await wrapper.vm.$nextTick()
+  await flushPromises()
 }
 
 const successfulGateway = (journey: 'student_individual' | 'mentor'): RegistrationGateway => ({
@@ -298,6 +298,115 @@ describe('registration gateway UI integration', () => {
     })
     expect(wrapper.get('.success-body h3').text()).toBe('Registration Complete')
     wrapper.unmount()
+  })
+
+  describe('confirming their email', () => {
+    const asked = (resendIn = 60): RegistrationGatewayResult => ({
+      ok: false,
+      message: 'Confirm your email to finish registering.',
+      confirmEmail: { email: 'alex@example.com', sent: true, resendIn },
+    })
+    const saved: RegistrationGatewayResult = {
+      ok: true,
+      receipt: {
+        referenceCode: 'REG-1',
+        journey: 'student_individual',
+        studentCount: 1,
+        submittedAt: '2026-09-02T06:00:00.000Z',
+      },
+    }
+    const typeCode = async (wrapper: VueWrapper, code: string) => {
+      await wrapper.get('#registration-code').setValue(code)
+      await flushPromises()
+    }
+
+    it('asks for the code instead of the form, then sends the same registration with it', async () => {
+      const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValueOnce(asked()).mockResolvedValueOnce(saved)
+      const wrapper = mountWithGateway({ submit: send })
+      await prepareStudent(wrapper)
+      await submit(wrapper)
+      expect(wrapper.get('h1').text()).toBe('Confirm your email')
+      expect(wrapper.text()).toContain('alex@example.com')
+      expect(wrapper.find('.form-surface').exists()).toBe(false)
+
+      await typeCode(wrapper, '123456')
+      expect(send).toHaveBeenCalledTimes(2)
+      const [[request, options], [again, withCode]] = send.mock.calls as unknown as [
+        [unknown, Record<string, unknown>],
+        [unknown, Record<string, unknown>],
+      ]
+      expect(options.emailCode).toBeUndefined()
+      expect(again).toEqual(request)
+      expect(withCode).toEqual({ ...options, emailCode: '123456' })
+      expect(wrapper.find('.success-body').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('keeps asking after a wrong code, or when the server is not reached', async () => {
+      const send = vi
+        .fn<RegistrationGateway['submit']>()
+        .mockResolvedValueOnce(asked())
+        .mockResolvedValueOnce({ ok: false, message: 'Check it.', fieldErrors: { emailCode: "That code isn't right." } })
+        .mockResolvedValueOnce({ ok: false, message: 'The registration service could not be reached.' })
+        .mockResolvedValueOnce(saved)
+      const wrapper = mountWithGateway({ submit: send })
+      await prepareStudent(wrapper)
+      await submit(wrapper)
+      await typeCode(wrapper, '111111')
+      expect(wrapper.get('#registration-code-error').text()).toBe("That code isn't right.")
+      await typeCode(wrapper, '222222')
+      expect(wrapper.get('#registration-code-error').text()).toBe('The registration service could not be reached.')
+      await typeCode(wrapper, '123456')
+      expect(wrapper.find('.success-body').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('sends it again without a code', async () => {
+      const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValueOnce(asked(0)).mockResolvedValueOnce(asked(60))
+      const wrapper = mountWithGateway({ submit: send })
+      await prepareStudent(wrapper)
+      await submit(wrapper)
+      await wrapper.get('[data-test="send-code-again"]').trigger('click')
+      await flushPromises()
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(send.mock.calls[1]![1]).not.toHaveProperty('emailCode')
+      expect(send.mock.calls[1]![1]?.idempotencyKey).toBe(send.mock.calls[0]![1]?.idempotencyKey)
+      expect(wrapper.text()).toContain("We've sent the code again.")
+      wrapper.unmount()
+    })
+
+    it('goes back to their email, with everything as they left it', async () => {
+      const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue(asked())
+      const wrapper = mountWithGateway({ submit: send })
+      await prepareStudent(wrapper)
+      await submit(wrapper)
+      await wrapper.get('[data-test="change-email"]').trigger('click')
+      await flushPromises()
+      const setup = setupOf(wrapper)
+      expect(setup.currentStep).toBe(0)
+      expect(setup.forms.studentIndividual.student.firstName).toBe('Alex')
+      expect(document.activeElement?.id).toBe('studentIndividual-student-email')
+      wrapper.unmount()
+    })
+
+    it('goes back to the form when something in it is refused after all', async () => {
+      const send = vi
+        .fn<RegistrationGateway['submit']>()
+        .mockResolvedValueOnce(asked())
+        .mockResolvedValueOnce({
+          ok: false,
+          message: 'Check the highlighted fields.',
+          fieldErrors: { 'studentIndividual.student.email': 'An account with this email already exists.' },
+        })
+      const wrapper = mountWithGateway({ submit: send })
+      await prepareStudent(wrapper)
+      await submit(wrapper)
+      await typeCode(wrapper, '123456')
+      expect(wrapper.find('#registration-code').exists()).toBe(false)
+      expect(setupOf(wrapper).currentStep).toBe(0)
+      expect(wrapper.text()).toContain('An account with this email already exists.')
+      wrapper.unmount()
+    })
   })
 
   it('requires a separate acknowledgement for each warning', async () => {

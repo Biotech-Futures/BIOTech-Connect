@@ -73,6 +73,9 @@ For normalized JSON, send session credentials, `X-CSRFToken`, a UUID
 `Idempotency-Key`, and, when using a late link, `X-Registration-Invitation`.
 Obtain a CSRF cookie/token from `GET /api/v1/services/csrf/`, including for
 anonymous student intake.
+Someone registering themselves is answered `202` until they confirm their email
+address with `X-Registration-Code` (see
+[Confirming an email address](#confirming-an-email-address)).
 Late links still authorize only one `student_individual` submission; they do
 not bypass the window for a team or supervisor batch.
 
@@ -338,10 +341,48 @@ Supervisors aren't covered by the
 [email check before submission](#email-check-before-submission), as mentors
 aren't.
 
-## Setting a password after registering
+## Confirming an email address
 
 Someone registering themselves (`student_individual`, `student_team`'s person
-sending the form, `mentor` or `supervisor`) isn't shown Registration Complete:
+sending the form, `mentor` or `supervisor`) confirms their email address with a
+6-digit code before anything is saved (`apps.users.registration_code`). Until
+then there's no account, no emails to guardians, teammates or a named
+supervisor, and a late link isn't used.
+
+1. The page submits as usual. Everything is checked, warnings included. With
+   nothing left to correct or confirm, the answer is `202 {"confirmEmail":
+   {"email", "sent", "resendIn"}}`, and the code is emailed (System Emails >
+   **Confirm your email**, `registration_code`).
+2. The page asks for the code, and sends the same request again (same body,
+   photo and `Idempotency-Key`) with it in `X-Registration-Code`. The right one
+   saves the registration (`201`, with its `passwordToken`). A wrong or expired
+   one is `400` on `emailCode`.
+3. **Send again** is the same request with no code. **Change email** goes back to
+   the form, its answers still there.
+
+| Limit | Value |
+|---|---|
+| A code lasts | 10 minutes, started again each time it's sent, 30 at most |
+| Between sends | 60 seconds (`resendIn` counts down to it) |
+| Codes to one address | 5 in 15 minutes |
+| Codes from one connection | 100 in 15 minutes, as a class shares one |
+| Wrong codes | 5 in 5 minutes for an address, 100 from one connection |
+
+Submitted before registration closes, it can still be confirmed for 30 minutes
+after they first pressed Submit. Codes are kept in `registration_email_code`, one
+row for each address, deleted once used, or a day after they expire (the next
+time a code is sent). The email can't be switched off, and is never kept to send
+later when the mail server is down. A test send from System Emails carries a
+sample code, which confirms no one's address.
+
+Not asked: students a teammate, a supervisor or an admin registers, whose
+password link is emailed to them; and the old `body` wrapper, which gives no
+`passwordToken`.
+
+## Setting a password after registering
+
+Someone registering themselves, once their email address is confirmed, isn't
+shown Registration Complete:
 the page takes them to **Set password** (`/#/register/password`). Their receipt
 carries a `passwordToken` for their account, also on an unchanged retry, while
 it has no password. It's never given for students a supervisor or admin
@@ -675,7 +716,7 @@ Before deployment:
    New Year), which stays closed until its opening date is set;
    task/challenge deadlines do not close registration.
 3. Keep a stable production `SECRET_KEY`, correctly configured session/CSRF
-   origins, frontend base URL and shared throttle cache. The gateway's two
+   origins, frontend base URL and shared throttle cache. The gateway's three
    custom headers are included in the CORS allowlist.
 4. For photos, provision the private Azure `AZURE_PROFILE_IMAGE_CONTAINER`
    (default `profile-images`) and its normal managed-storage credentials.
@@ -683,6 +724,8 @@ Before deployment:
    Mentor registration needs `users.0032_mentor_registration` and
    `users.0033_mentor_weekly_hours` (joined to the email check migrations by
    `users.0035`).
+6. Confirming email addresses needs `users.0050_registration_email_code`, and
+   email that's delivered promptly: no one can register themselves without it.
 
 ### Migration compatibility with main
 

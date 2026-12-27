@@ -1,4 +1,5 @@
 import type {
+  RegistrationEmailCode,
   RegistrationGateway,
   RegistrationGatewayResult,
   RegistrationReceipt,
@@ -81,6 +82,17 @@ const normalizeReceipt = (
     submittedAt,
     ...(typeof groupCode === 'string' && groupCode ? { groupCode } : {}),
     ...(typeof passwordToken === 'string' && passwordToken ? { passwordToken } : {}),
+  }
+}
+
+const readConfirmEmail = (data: unknown): RegistrationEmailCode | null => {
+  const asked = isRecord(data) ? data.confirmEmail : null
+  if (!isRecord(asked) || typeof asked.email !== 'string' || !asked.email) return null
+  const resendIn = Number(asked.resendIn)
+  return {
+    email: asked.email,
+    sent: asked.sent === true,
+    resendIn: Number.isFinite(resendIn) && resendIn > 0 ? resendIn : 0,
   }
 }
 
@@ -265,6 +277,7 @@ export const createHttpRegistrationGateway = ({
         throw new Error('Registration requires a UUID retry key.')
       }
       headers.set('Idempotency-Key', idempotencyKey)
+      if (options.emailCode) headers.set('X-Registration-Code', options.emailCode)
       if (options.invitationToken) headers.set('X-Registration-Invitation', options.invitationToken)
       const production = buildProductionRegistrationRequest(request, options.overrides)
       // An admin's students' supervisor, when they choose one.
@@ -353,6 +366,12 @@ export const createHttpRegistrationGateway = ({
       } catch {
         return { ok: false, message: 'Registration could not be submitted. Try again.' }
       }
+    }
+
+    // Not saved yet: they've been emailed a code to confirm their address.
+    if (response.status === 202) {
+      const confirmEmail = readConfirmEmail(await response.json().catch(() => null))
+      if (confirmEmail) return { ok: false, message: 'Confirm your email to finish registering.', confirmEmail }
     }
 
     if (response.status !== 200 && response.status !== 201) {
