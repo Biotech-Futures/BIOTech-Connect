@@ -27,13 +27,14 @@ A token is for one account, and only while it has no password: once one is
 set, it's the reset link's to change. A receipt's lasts an hour from
 registering. It's signed with when the registration was saved, so an
 unchanged retry's receipt is the same receipt, token and all. It's given only
-for someone registering themselves. An emailed one lasts 14 days from when it
-was sent, and is signed apart (``EMAIL_SALT``), so a receipt's can't be made
-to last as long.
+for someone registering themselves. An emailed one lasts until the year's
+submissions close (``_emailed_until``), and is signed apart (``EMAIL_SALT``), so
+a receipt's can't be made to last as long.
 """
 from __future__ import annotations
 
 import logging
+import time
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -58,7 +59,10 @@ logger = logging.getLogger(__name__)
 SALT = "registration-password"
 MAX_AGE_SECONDS = 60 * 60
 EMAIL_SALT = "registration-password-email"
-EMAIL_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
+# An emailed link lasts at least this long, for a student registered near the
+# submission deadline or after it, and never over a year.
+EMAIL_MIN_AGE_SECONDS = 14 * 24 * 60 * 60
+EMAIL_MAX_AGE_SECONDS = 365 * 24 * 60 * 60
 # Who registers themselves: the person who sent the form is the receipt's
 # account (a group's creator, or one joining it).
 SELF_JOURNEYS = {"student_individual", "student_team", "mentor", "supervisor"}
@@ -103,8 +107,8 @@ def password_token(user, registered_at) -> str:
 
 
 def emailed_password_url(user) -> str:
-    """The Set password page's link, for 14 days, that a student someone else
-    registered is emailed (registration_emails)."""
+    """The Set password page's link, until submissions close, that a student
+    someone else registered is emailed (registration_emails)."""
     token = signing.TimestampSigner(salt=EMAIL_SALT).sign(str(user.pk))
     return f"{settings.FRONTEND_BASE_URL}{PAGE_PATH}?{urlencode({'token': token})}"
 
@@ -115,6 +119,18 @@ def sample_password_url() -> str:
     return f"{settings.FRONTEND_BASE_URL}{PAGE_PATH}?{urlencode({'token': 'sample'})}"
 
 
+def _emailed_until(sent_at: float) -> float:
+    """When a link emailed at ``sent_at`` stops working: once this year's
+    submissions close, as the deadline is now, so moving it moves links already
+    sent. With none set for the year yet, only a year stops it."""
+    from apps.submissions.services import active_deadline, current_cohort
+
+    deadline = active_deadline()
+    if deadline is None or timezone.localtime(deadline.closes_at).year != current_cohort():
+        return sent_at + EMAIL_MAX_AGE_SECONDS
+    return max(deadline.closes_at.timestamp(), sent_at + EMAIL_MIN_AGE_SECONDS)
+
+
 def _account(token) -> User:
     """The account a receipt's or an emailed token is for, while it can still
     sign in; else the token's refused as expired."""
@@ -123,6 +139,10 @@ def _account(token) -> User:
             user_id = signing.TimestampSigner(salt=salt).unsign(str(token or ""), max_age=max_age)
         except signing.BadSignature:
             continue
+        if salt == EMAIL_SALT:
+            sent_at = signing.b62_decode(str(token).rsplit(":", 2)[1])
+            if time.time() > _emailed_until(sent_at):
+                break
         user = User.objects.filter(pk=user_id).first()
         if user is not None and user.account_status not in User.INACTIVE_LOGIN_STATUSES:
             return user

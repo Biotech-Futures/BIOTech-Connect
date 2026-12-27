@@ -122,12 +122,20 @@ const GROUPS: [string, string[]][] = [
       'registration_new_supervisor'
     ]
   ],
-  ['Registered by student', ['registration_named_supervisor']],
+  [
+    'Registered by student',
+    ['registration_by_teammate', 'registration_by_teammate_returning', 'registration_named_supervisor']
+  ],
   [
     'Registered by supervisor',
-    ['registration_by_supervisor', 'registration_supervisor', 'supervisor_registration_status']
+    [
+      'registration_by_supervisor',
+      'registration_by_supervisor_returning',
+      'registration_supervisor',
+      'supervisor_registration_status'
+    ]
   ],
-  ['Registered by admin', ['registration_by_admin']],
+  ['Registered by admin', ['registration_by_admin', 'registration_by_admin_returning']],
   [
     'Guardians',
     [

@@ -11,6 +11,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.resources.models import RoleAssignmentHistory, Roles
+from apps.services.models import SystemEmailTemplate
 from apps.users import registration_code
 from apps.users.models import (
     AdminScope, RegistrationEmailCode, RegistrationSubmission, StudentProfile, SupervisorProfile, User,
@@ -278,6 +279,16 @@ class RegistrationCodeTests(RegistrationSetup, TestCase):
         self.assertEqual(
             list(RegistrationEmailCode.objects.values_list("email", flat=True)), ["jordan.lee@other.example.com"],
         )
+
+    def test_with_the_email_switched_off_it_says_there_was_a_problem(self):
+        SystemEmailTemplate.objects.create(key="registration_code", is_enabled=False)
+        for _ in range(2):
+            refused = self.send()
+            self.assertEqual(refused.status_code, 400)
+            self.assertEqual(
+                refused.data["error"], "There was a problem sending your code. Please contact BIOTech Support.",
+            )
+        self.assert_nothing_saved()
 
     def test_an_admins_test_send_carries_a_sample_code_that_confirms_nothing(self):
         from apps.admin.services.system_email import send_test_email

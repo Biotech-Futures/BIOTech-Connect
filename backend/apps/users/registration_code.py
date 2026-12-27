@@ -58,6 +58,7 @@ ATTEMPTS_PER_IP = 100
 
 WRONG = "That code isn't right, or it has expired. Use the code in your latest email, or send it again."
 TOO_MANY = "Too many wrong codes. Try again in 5 minutes."
+NOT_SENT = "There was a problem sending your code. Please contact BIOTech Support."
 
 
 class EmailCodeNeeded(Exception):
@@ -150,11 +151,14 @@ def send_code(request, needed: EmailCodeNeeded) -> Response:
     """Email the code ``needed`` asks for, and say when it can be sent again
     (``resendIn``, in seconds). Asked for again too soon, it isn't sent
     (``sent``): the one they have still works."""
-    from apps.services.system_email import send_system_email
+    from apps.services.system_email import is_email_enabled, send_system_email
     from apps.services.views import _bump_window, _window_retry_after
 
     from .views import _client_ip
 
+    # Switched off on System Emails.
+    if not is_email_enabled(EMAIL_KEY):
+        raise serializers.ValidationError({"detail": NOT_SENT})
     email, now = needed.email, timezone.now()
     row, sent = _live(email, now), False
     wait = math.ceil(RESEND_SECONDS - (now - row.sent_at).total_seconds()) if row else 0
@@ -172,7 +176,6 @@ def send_code(request, needed: EmailCodeNeeded) -> Response:
             code = _issue(email, now).code
             for key, _ in limits:
                 _bump_window(key, SEND_WINDOW_SECONDS)
-            # Locked in the email registry, so it can't be switched off.
             send_system_email(
                 EMAIL_KEY, email, code_context(needed.first_name, code), background=True,
                 default_text=(

@@ -24,9 +24,13 @@ EXPECTED_KEYS = {
     "registration_group",
     "registration_mentor",
     "registration_new_supervisor",
+    "registration_by_teammate",
+    "registration_by_teammate_returning",
     "registration_named_supervisor",
     "registration_by_supervisor",
+    "registration_by_supervisor_returning",
     "registration_by_admin",
+    "registration_by_admin_returning",
     "registration_supervisor",
     "supervisor_registration_status",
     "unread_messages",
@@ -73,9 +77,7 @@ class RegistryShapeTests(SimpleTestCase):
 
     def test_account_security_and_signin_emails_are_locked(self):
         locked = {t.key for t in EMAIL_TYPES if t.locked}
-        self.assertEqual(locked, {
-            "login_code", "password_reset", "password_changed", "registration_code", "email_credits_low",
-        })
+        self.assertEqual(locked, {"login_code", "password_reset", "password_changed", "email_credits_low"})
 
     def test_every_type_has_name_description_subject_and_template(self):
         for email_type in EMAIL_TYPES:

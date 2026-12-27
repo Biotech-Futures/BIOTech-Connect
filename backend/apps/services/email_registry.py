@@ -86,13 +86,19 @@ _SAMPLE_REMINDER = section_html(
 )
 
 _FIRST_NAME = MergeTag("first_name", "Recipient's first name", "Alex", "First_Name")
-# A student someone else registered: their link to set a password, for 14
-# days (registration_password.emailed_password_url). Empty for anyone else.
+_GROUP_CODE = MergeTag("group_code", "The group's code, for teammates to join", "482913", "GROUP_CODE")
+# A student someone else registered: their link to set a password, until
+# submissions close (registration_password.emailed_password_url).
 _SET_PASSWORD_URL = MergeTag(
     "set_password_url",
-    "Their link to set a password (students registered by someone else, without one)",
+    "Their link to set a password",
     "https://mentoring.biotechfutures.org/#/register/password?token=sample",
     "SET_PASSWORD_URL",
+)
+
+# One who already has a password signs in with it instead.
+_SIGN_IN_URL = MergeTag(
+    "sign_in_url", "Link to the sign-in page", "https://mentoring.biotechfutures.org/#/login", "SIGN_IN_URL",
 )
 
 # The ticket emails' tags (apps.tickets.services.emails). Everything they
@@ -198,7 +204,6 @@ EMAIL_TYPES = (
         ),
         default_subject="{{ brand_name }}: Confirm your email",
         default_template="emails/registration_code.html",
-        locked=True,
         merge_tags=(
             _FIRST_NAME,
             MergeTag("year", "Competition year", "2026", "YEAR"),
@@ -223,18 +228,17 @@ EMAIL_TYPES = (
     ),
     EmailType(
         key="registration_group",
-        name="Group registration confirmation (to students)",
+        name="Group registration confirmation (to student who made or joined it)",
         description=(
-            "Sent to each student who registers as a team, each with their own copy, and to a "
-            "student who joins a group by its code."
+            "Sent to the student who registers a group, and to a student who joins one by its code. "
+            "Teammates added to a group get Registered by teammate instead."
         ),
         default_subject="{{ brand_name }}: Registration",
         default_template="emails/registration_group.html",
         merge_tags=(
             _FIRST_NAME,
             MergeTag("year", "Competition year", "2026", "YEAR"),
-            MergeTag("group_code", "The group's code, for teammates to join", "482913", "GROUP_CODE"),
-            _SET_PASSWORD_URL,
+            _GROUP_CODE,
             *_BRAND_TAGS,
         ),
     ),
@@ -263,6 +267,42 @@ EMAIL_TYPES = (
         ),
     ),
     EmailType(
+        key="registration_by_teammate",
+        name="Registered by teammate (to student without a password)",
+        description=(
+            "Sent to each teammate a student adds when registering their group, with a button to set "
+            "their password."
+        ),
+        default_subject="{{ brand_name }}: Registration",
+        default_template="emails/registration_by_teammate.html",
+        merge_tags=(
+            _FIRST_NAME,
+            MergeTag("teammate_name", "The student who registered them", "Alex Kim", "TEAMMATE_NAME"),
+            MergeTag("year", "Competition year", "2026", "YEAR"),
+            _GROUP_CODE,
+            _SET_PASSWORD_URL,
+            *_BRAND_TAGS,
+        ),
+    ),
+    EmailType(
+        key="registration_by_teammate_returning",
+        name="Registered by teammate (to student with a password)",
+        description=(
+            "Sent instead to each teammate a student adds as they register their group who already has a password, back "
+            "from an earlier year. It tells them to sign in with it."
+        ),
+        default_subject="{{ brand_name }}: Registration",
+        default_template="emails/registration_by_teammate_returning.html",
+        merge_tags=(
+            _FIRST_NAME,
+            MergeTag("teammate_name", "The student who registered them", "Alex Kim", "TEAMMATE_NAME"),
+            MergeTag("year", "Competition year", "2026", "YEAR"),
+            _GROUP_CODE,
+            _SIGN_IN_URL,
+            *_BRAND_TAGS,
+        ),
+    ),
+    EmailType(
         key="registration_named_supervisor",
         name="Named as supervisor (to new supervisor)",
         description=(
@@ -284,7 +324,7 @@ EMAIL_TYPES = (
     ),
     EmailType(
         key="registration_by_supervisor",
-        name="Registered by supervisor (to student)",
+        name="Registered by supervisor (to student without a password)",
         description=(
             "Sent to each student a supervisor registers: one student, a group, or an uploaded "
             "file. Not sent when an admin registers students."
@@ -296,6 +336,23 @@ EMAIL_TYPES = (
             MergeTag("supervisor_name", "The supervisor who registered them", "Sam Lee", "SUPERVISOR_NAME"),
             MergeTag("year", "Competition year", "2026", "YEAR"),
             _SET_PASSWORD_URL,
+            *_BRAND_TAGS,
+        ),
+    ),
+    EmailType(
+        key="registration_by_supervisor_returning",
+        name="Registered by supervisor (to student with a password)",
+        description=(
+            "Sent instead to each student a supervisor registers who already has a password, back "
+            "from an earlier year. It tells them to sign in with it."
+        ),
+        default_subject="{{ brand_name }}: Registration",
+        default_template="emails/registration_by_supervisor_returning.html",
+        merge_tags=(
+            _FIRST_NAME,
+            MergeTag("supervisor_name", "The supervisor who registered them", "Sam Lee", "SUPERVISOR_NAME"),
+            MergeTag("year", "Competition year", "2026", "YEAR"),
+            _SIGN_IN_URL,
             *_BRAND_TAGS,
         ),
     ),
@@ -352,7 +409,7 @@ EMAIL_TYPES = (
     ),
     EmailType(
         key="registration_by_admin",
-        name="Registered by admin (to student)",
+        name="Registered by admin (to student without a password)",
         description=(
             "Sent to each student an admin registers on Management > Registration: one student, "
             "a group, or an uploaded file. Names the supervisor the admin chose."
@@ -364,6 +421,23 @@ EMAIL_TYPES = (
             MergeTag("supervisor_name", "The supervisor the admin chose", "Sam Lee", "SUPERVISOR_NAME"),
             MergeTag("year", "Competition year", "2026", "YEAR"),
             _SET_PASSWORD_URL,
+            *_BRAND_TAGS,
+        ),
+    ),
+    EmailType(
+        key="registration_by_admin_returning",
+        name="Registered by admin (to student with a password)",
+        description=(
+            "Sent instead to each student an admin registers who already has a password, back "
+            "from an earlier year. It tells them to sign in with it."
+        ),
+        default_subject="{{ brand_name }}: Registration",
+        default_template="emails/registration_by_admin_returning.html",
+        merge_tags=(
+            _FIRST_NAME,
+            MergeTag("supervisor_name", "The supervisor the admin chose", "Sam Lee", "SUPERVISOR_NAME"),
+            MergeTag("year", "Competition year", "2026", "YEAR"),
+            _SIGN_IN_URL,
             *_BRAND_TAGS,
         ),
     ),

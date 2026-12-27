@@ -8,7 +8,7 @@
  *
  * A student someone else registered (a teammate, their supervisor or an
  * admin) is emailed a link to that page with a token of their own
- * (?token=), which lasts 14 days. Registered without all their guardian's
+ * (?token=), which lasts until submissions close. Registered without all their guardian's
  * details, they give those too (GET registration/password/ says so).
  */
 import { apiErrorFromResponse } from '@/utils/apiError'

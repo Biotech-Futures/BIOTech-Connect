@@ -1,12 +1,16 @@
 """The emails sent once someone registers (System Emails > Registration)."""
 from unittest.mock import call, patch
 
+from django.template.loader import get_template
 from django.test import TestCase
 
 from apps.groups.models import Groups
+from apps.services.email_registry import EMAIL_REGISTRY
 from apps.services.system_email import render_system_email
 from apps.submissions.services import current_cohort
+from apps.users.models import AreasOfInterest
 from tests.apps.users.test_registration_multi_student import MultiStudentSetup, batch
+from tests.apps.users.test_returning import _last_years_student
 
 SEND = "apps.users.registration_emails.send_system_email"
 
@@ -35,16 +39,25 @@ class RegistrationEmailTests(MultiStudentSetup, TestCase):
             ),
         )
 
-    def test_each_student_registering_as_a_team_gets_their_own_group_confirmation(self):
-        body = batch("student_team")
+    def test_who_registers_a_group_gets_its_confirmation_and_teammates_their_own(self):
+        body = batch("student_team", 3)
         send = self.register(body)
-        students = body["payload"]["students"]
+        first, *teammates = students = body["payload"]["students"]
         # Besides the supervisor they named, created for them (NamedSupervisorEmailTests).
         sent = [sent for sent in send.call_args_list if sent.args[0] != "registration_named_supervisor"]
         self.assertEqual(
             [(sent.args[0], sent.args[1], sent.args[2]["First_Name"]) for sent in sent],
-            [("registration_group", student["email"], student["firstName"]) for student in students],
+            [
+                ("registration_group" if student is first else "registration_by_teammate", student["email"], student["firstName"])
+                for student in students
+            ],
         )
+        # A teammate hears who added them, and gets a link to set a password.
+        self.assertNotIn("SET_PASSWORD_URL", sent[0].args[2])
+        self.assertEqual(len(teammates), 2)
+        for to_teammate in sent[1:]:
+            self.assertEqual(to_teammate.args[2]["TEAMMATE_NAME"], f"{first['firstName']} {first['lastName']}")
+            self.assertIn("/#/register/password?token=", to_teammate.args[2]["SET_PASSWORD_URL"])
         # Each with the group's code, to share with teammates still to register.
         code = Groups.objects.get().code
         self.assertTrue(code)
@@ -136,7 +149,55 @@ class RegistrationEmailTests(MultiStudentSetup, TestCase):
         self.assertEqual(rendered.subject, "BIOTech Futures: Registration")
         for text in ("Hi Ben,", "registration was successful", "the 2026 BIOTech Futures Challenge as a team."):
             self.assertIn(text, rendered.html)
-        self.assertNotIn("Your group code is", rendered.html)
+        # They set their password as they registered.
+        self.assertNotIn("Set your password", rendered.html)
+
+    def test_the_teammate_one_says_who_added_them(self):
+        rendered = render_system_email("registration_by_teammate", {
+            "First_Name": "Ben", "YEAR": "2026", "TEAMMATE_NAME": "Alex Kim", "GROUP_CODE": "482913",
+            "SET_PASSWORD_URL": "https://portal.test/#/register/password?token=abc",
+        })
+        self.assertEqual(rendered.subject, "BIOTech Futures: Registration")
+        for text in (
+            "Hi Ben,", "been registered for",
+            "Your teammate, Alex Kim, has registered you for the 2026 BIOTech Futures Challenge as part of their team.",
+            "482913</strong>", 'href="https://portal.test/#/register/password?token=abc"',
+        ):
+            self.assertIn(text, rendered.html)
+
+    def test_a_student_with_a_password_gets_the_one_to_sign_in_with_it(self):
+        """Back from an earlier year, whoever registers them."""
+        for offset, (journey, key, client) in enumerate((
+            ("student_team", "registration_by_teammate", None),
+            ("supervisor_individual", "registration_by_supervisor", None),
+            ("supervisor_individual", "registration_by_admin", self.staff_client),
+        )):
+            with self.subTest(key):
+                body = batch(journey, offset=60 + offset * 10)
+                email = body["payload"]["students"][-1]["email"]
+                _last_years_student(email, password="last-years-password")
+                if client:
+                    body["payload"]["supervisorEmail"] = "manager@example.test"
+                with patch(SEND) as send, self.captureOnCommitCallbacks(execute=True):
+                    response = self.submit(body=body, client=client) if client else self.post_batch(body)
+                self.assertEqual(response.status_code, 201, response.data)
+                [sent] = [sent.args for sent in send.call_args_list if sent.args[1] == email]
+                self.assertEqual(sent[0], f"{key}_returning")
+                self.assertNotIn("SET_PASSWORD_URL", sent[2])
+                html = render_system_email(sent[0], sent[2]).html
+                self.assertIn('/#/login"', html)
+                self.assertIn("You already have a password from an earlier year.", html)
+                self.assertNotIn("Set your password", html)
+                AreasOfInterest.objects.filter(interest_desc="Last year's interest").update(
+                    interest_desc=f"Last year's interest {offset}",
+                )
+
+    def test_no_registration_email_changes_with_who_gets_it(self):
+        """What System Emails shows is what everyone it goes to gets."""
+        for key, email_type in EMAIL_REGISTRY.items():
+            if key.startswith("registration_"):
+                with self.subTest(key):
+                    self.assertNotIn("{% if", get_template(email_type.default_template).template.source)
 
     def test_the_group_one_gives_the_groups_code(self):
         rendered = render_system_email(

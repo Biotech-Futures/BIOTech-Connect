@@ -264,7 +264,7 @@ const mentorPasswordSet = ref(false)
 
 // A student someone else registered (a teammate, their supervisor or an
 // admin) comes from their registration email, with a token of their own
-// (?token=, for 14 days). It's checked first: whether it still works, and
+// (?token=, until submissions close). It's checked first: whether it still works, and
 // whether they give their guardian too.
 const linkToken = (() => {
   const token = router.currentRoute?.value?.query?.token

@@ -400,8 +400,8 @@ supervisor, and a late link isn't used.
 Submitted before registration closes, it can still be confirmed for 30 minutes
 after they first pressed Submit. Codes are kept in `registration_email_code`, one
 row for each address, deleted once used, or a day after they expire (the next
-time a code is sent). The email can't be switched off, and is never kept to send
-later when the mail server is down. A test send from System Emails carries a
+time a code is sent). While the email's switched off on System Emails, Submit
+says there was a problem and to contact BIOTech Support. It's never kept to send later when the mail server is down. A test send from System Emails carries a
 sample code, which confirms no one's address.
 
 Not asked: students a teammate, a supervisor or an admin registers, whose
@@ -428,16 +428,22 @@ account waits for an admin to activate it, so they aren't signed in
 
 A student someone else registered (a team's students after the one sending
 the form, and every student a supervisor or admin registers) is emailed a
-link to the same page instead, while they have no password: a **Set your
-password** button in their registration email (`registration_group`,
+link to the same page instead: a **Set your
+password** button in their registration email (`registration_by_teammate`,
 `registration_by_supervisor` or `registration_by_admin`, merge tag
 `SET_PASSWORD_URL`), `/#/register/password?token=…`. Its token is signed
-apart from a receipt's and lasts 14 days. The page first asks
+apart from a receipt's and lasts until the year's submissions close (Management >
+Submission Deadline), 14 days at least; moving the deadline moves links already
+sent. The page first asks
 `GET /api/v1/registration/password/?token=…` whether the link still works and
 whether the student gives their guardian too (`{needsGuardian, guardian}`).
 System Emails' previews and test sends carry a sample link that sets no one's
-password. An admin's saved version of one of those emails shows the button
-only if it includes `SET_PASSWORD_URL`.
+password. Each of those emails always has the button. A student who already has a
+password (back for a later year) is sent its `_returning` one instead, which says to
+sign in with it. So what System Emails shows is what everyone it goes to gets, and an
+admin's saved version is too. The student who registers a
+group, or joins one by its code, sets theirs straight away: their
+`registration_group` has no button.
 
 Anyone without a password can also set one the first time they sign in, as
 before, and someone whose link expired does so. Either way the page is headed

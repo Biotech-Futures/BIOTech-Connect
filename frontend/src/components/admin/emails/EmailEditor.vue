@@ -129,7 +129,7 @@
       <!-- Send Test doubles as a way to send someone their email directly. A
            sign-in email can't be sent, but the list still fills the preview. -->
       <p v-if="testRecipients?.length" class="email-editor__test-note" data-test="send-direct">
-        <template v-if="testLocked">
+        <template v-if="emailTemplate.locked">
           Sign-in emails can't be sent from here, but you can preview one for any person:
         </template>
         <template v-else>
@@ -151,16 +151,15 @@
         :class="{ 'email-editor__test--of': testRecipientsFailed || testRecipients }"
         data-test="test-email"
       >
-        <!-- A critical email (sign-in, passwords) can't be test sent, but for
-             a registration's code. -->
+        <!-- A critical email (sign-in, passwords) can't be test sent. -->
         <button
           type="button"
           class="btn btn-outline"
-          :disabled="testLocked || busy || testRecipientsLoading || !testTo.trim()"
-          :title="testLocked ? lockedTestReason : undefined"
+          :disabled="emailTemplate.locked || busy || testRecipientsLoading || !testTo.trim()"
+          :title="emailTemplate.locked ? lockedTestReason : undefined"
           @click="sendTest"
         >
-          <i v-if="testLocked" class="fas fa-lock email-editor__test-button-lock" aria-hidden="true"></i>
+          <i v-if="emailTemplate.locked" class="fas fa-lock email-editor__test-button-lock" aria-hidden="true"></i>
           {{ testing ? 'Sending…' : 'Send Test' }}
         </button>
         <template v-if="testRecipientsFailed || testRecipients">
@@ -243,14 +242,11 @@ const testOf = defineModel<string>('testOf', { default: '' })
 const auth = useAuthStore()
 const testTo = ref(auth.user?.email ?? '')
 
-// A critical email's test is locked. Not a registration's code: it always
-// sends, but a test's code is a sample, which confirms no one's address.
-const testLocked = computed(() => props.emailTemplate.locked && props.emailTemplate.key !== 'registration_code')
-// Why it's locked, shown on hover.
+// Why a critical email's test is locked, shown on hover.
 const lockedTestReason = computed(() => `${props.emailTemplate.name} is critical, so it can't be test sent`)
 
 const sendTest = () => {
-  if (testLocked.value || props.busy || props.testRecipientsLoading || !testTo.value.trim()) return
+  if (props.emailTemplate.locked || props.busy || props.testRecipientsLoading || !testTo.value.trim()) return
   emit('test-send', testTo.value.trim())
 }
 
@@ -264,8 +260,6 @@ const lockReason = () => {
   switch (props.emailTemplate.key) {
     case 'login_code':
       return 'Account sign-in would break if this email were paused, so it always sends.'
-    case 'registration_code':
-      return 'No one could finish registering if this email were paused, so it always sends.'
     case 'password_reset':
     case 'password_changed':
       return 'Account security depends on this email reaching users, so it always sends.'

@@ -776,11 +776,15 @@ describe('AdminEmailsPage', () => {
       'registration_group',
       'registration_mentor',
       'registration_new_supervisor',
+      'registration_by_teammate',
+      'registration_by_teammate_returning',
       'registration_named_supervisor',
       'registration_by_supervisor',
+      'registration_by_supervisor_returning',
       'registration_supervisor',
       'supervisor_registration_status',
       'registration_by_admin',
+      'registration_by_admin_returning',
       'guardian_details_request'
     ]
     vi.mocked(fetchSystemEmailTemplates).mockResolvedValue(keys.map((key) => buildTemplate({ key, name: key })))
@@ -791,13 +795,17 @@ describe('AdminEmailsPage', () => {
       'Self',
       ...keys.slice(0, 5),
       'Registered',
+      'registration_by_teammate',
+      'registration_by_teammate_returning',
       'registration_named_supervisor',
       'Registered',
       'registration_by_supervisor',
+      'registration_by_supervisor_returning',
       'registration_supervisor',
       'supervisor_registration_status',
       'Registered',
       'registration_by_admin',
+      'registration_by_admin_returning',
       'Guardians',
       'guardian_details_request'
     ])
@@ -991,9 +999,9 @@ describe('AdminEmailsPage', () => {
     expect(testSendSystemEmailTemplate).toHaveBeenCalledWith('password_reset', { to: 'tester@example.com' })
   })
 
-  it("test sends a registration's code, though it can't be switched off", async () => {
+  it("test sends a registration's code, with no lock on it", async () => {
     vi.mocked(fetchSystemEmailTemplates).mockResolvedValue([
-      buildTemplate({ key: 'registration_code', name: 'Confirm your email', locked: true })
+      buildTemplate({ key: 'registration_code', name: 'Confirm your email' })
     ])
     vi.mocked(fetchSystemEmailTestRecipients).mockResolvedValue([{ value: '3', label: '(BTF3) Cai Chen' }])
     const wrapper = await mountPage()
@@ -1001,7 +1009,9 @@ describe('AdminEmailsPage', () => {
     const control = wrapper.find('[data-test="test-email"]')
     await control.find('.email-editor__test-to').setValue('tester@example.com')
     const send = control.findAll('button').find((button) => button.text() === 'Send Test')!
-    expect(send.find('.fa-lock').exists()).toBe(false)
+    // No lock on it anywhere: it can be switched off.
+    expect(wrapper.find('.fa-lock').exists()).toBe(false)
+    expect(wrapper.get('.email-editor__switch input').attributes('disabled')).toBeUndefined()
     await send.trigger('click')
     await flushPromises()
     expect(testSendSystemEmailTemplate).toHaveBeenCalledWith(
