@@ -4,7 +4,7 @@ their first password and signs them in. A student someone else registers is
 emailed a link with one instead, and gives their guardian there if we don't
 have them."""
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -302,8 +302,10 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
             return self.check(token).status_code == 200
 
     def deadline(self, days):
+        """Submissions close in ``days``, counted from time.time() as the
+        link's age is: the moved-clock runs move timezone.now() but not it."""
         Deadline.objects.all().delete()
-        closes_at = timezone.now() + timedelta(days=days)
+        closes_at = datetime.fromtimestamp(time.time(), tz=dt_timezone.utc) + timedelta(days=days)
         # In the year in progress, however late in it this runs.
         ChallengeYear.objects.update_or_create(year=timezone.localtime(closes_at).year)
         return Deadline.objects.create(closes_at=closes_at, is_active=True)
