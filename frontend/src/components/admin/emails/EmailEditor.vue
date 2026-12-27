@@ -136,6 +136,9 @@
           <template v-if="emailTemplate.key === 'guardian_consent_request'">
             Its consent link stays a sample, so send a guardian their real one from Users.
           </template>
+          <template v-else-if="emailTemplate.key === 'registration_code'">
+            Its code stays a sample, so it can't confirm a registration.
+          </template>
           To send a group/person email directly to a person when Needed or for Testing:
         </template>
       </p>

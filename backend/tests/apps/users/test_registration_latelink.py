@@ -19,11 +19,13 @@ from rest_framework.test import APIClient
 from apps.common.storage import get_profile_image_storage, reset_managed_storage_caches
 from apps.resources.models import RoleAssignmentHistory, Roles
 from apps.users.models import (
-    AdminScope, KnownUniversity, RegistrationInvitation, RegistrationSubmission,
+    AdminScope, KnownUniversity, RegistrationEmailCode, RegistrationInvitation, RegistrationSubmission,
     RegistrationWindow, StudentProfile, StudentSupervisor, SupervisorProfile, User,
 )
 from apps.users.registration_intake import invitation_token, save_student, token_hash
 from apps.users.serializers import UserRegisterBodySerializer, UserSerializer
+from apps.users.views import REGISTRATION_PER_IP_LIMIT
+from tests.apps.users.confirming_client import ConfirmingClient
 
 
 INTAKE = "/api/v1/registration"
@@ -39,7 +41,8 @@ def request_body():
                 "firstName": "Jordan", "lastName": "Lee", "email": "jordan.lee@example.com",
                 "school": "Example High", "yearLevel": "10", "country": "Australia", "state": "NSW",
                 "interests": ["Biotechnology", "Engineering"], "pronouns": "they/them",
-                "pronounsOther": "", "profilePhoto": None, "guardianDeferred": False,
+                "pronounsOther": "", "gender": "Non-binary", "genderOther": "",
+                "profilePhoto": None, "guardianDeferred": False,
                 "guardian": {
                     "firstName": "Taylor", "lastName": "Lee", "email": "guardian@example.com",
                     "phone": "+61 400 000 000", "relationship": "Parent", "relationshipOther": "",
@@ -58,7 +61,7 @@ class RegistrationSetup:
     def setUp(self):
         super().setUp()
         cache.clear()
-        self.client = APIClient()
+        self.client = ConfirmingClient()
         self.staff = User.objects.create_user(
             email="staff@example.com", password="staff-test-password", is_staff=True,
             first_name="Staff", last_name="Member",
@@ -428,7 +431,8 @@ class IntakeTests(RegistrationSetup, TestCase):
         token = client.get("/api/v1/services/csrf/").json()["csrfToken"]
         response = client.post(INTAKE, self.body, format="json", HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
                                HTTP_X_CSRFTOKEN=token)
-        self.assertEqual(response.status_code, 201, response.data)
+        # Taken: ready to save, once its email's confirmed.
+        self.assertEqual(response.status_code, 202, response.data)
 
     def test_cross_origin_preflight_allows_gateway_headers(self):
         response = self.client.options(
@@ -483,7 +487,7 @@ class IntakeTests(RegistrationSetup, TestCase):
     def test_rate_limit_still_applies_but_does_not_block_receipt_retry(self):
         key = uuid.uuid4()
         original = self.submit(key=key)
-        cache.set("registration_ip:127.0.0.1", 10)
+        cache.set("registration_ip:127.0.0.1", REGISTRATION_PER_IP_LIMIT)
         self.assertEqual(self.submit().status_code, 429)
         retry = self.submit(key=key)
         self.assertEqual(retry.status_code, 200)
@@ -881,7 +885,15 @@ class LegacyTests(RegistrationSetup, TestCase):
 class PostgreSQLRaceTests(RegistrationSetup, TransactionTestCase):
     """Run against an isolated PostgreSQL test DB to exercise actual row locks."""
 
+    def emailed_code(self, body, token):
+        """The code emailed to ``body``'s student to confirm their address. Asked
+        for before a race, so what's raced is saving the registration."""
+        response = self.submit(body=body, token=token, client=APIClient())
+        self.assertEqual(response.status_code, 202, response.data)
+        return RegistrationEmailCode.objects.get(email=body["payload"]["students"][0]["email"]).code
+
     def race(self, requests):
+        requests = [{**args, "code": self.emailed_code(args["body"], args["token"])} for args in requests]
         barrier = Barrier(len(requests))
         def send(args):
             close_old_connections()
@@ -890,6 +902,7 @@ class PostgreSQLRaceTests(RegistrationSetup, TransactionTestCase):
                 client = APIClient()
                 return client.post(INTAKE, args["body"], format="json",
                                    HTTP_X_REGISTRATION_INVITATION=args["token"],
+                                   HTTP_X_REGISTRATION_CODE=args["code"],
                                    HTTP_IDEMPOTENCY_KEY=str(args["key"]))
             finally:
                 close_old_connections()
@@ -935,6 +948,7 @@ class PostgreSQLRaceTests(RegistrationSetup, TransactionTestCase):
     @skipUnlessDBFeature("has_select_for_update")
     def test_concurrent_revocation_and_redemption_have_one_consistent_winner(self):
         invite = self.mint()
+        code = self.emailed_code(self.body, invite["token"])
         barrier = Barrier(2)
         session_cookie = self.staff_client.cookies["sessionid"].value
         def send(revoke):
@@ -947,7 +961,7 @@ class PostgreSQLRaceTests(RegistrationSetup, TransactionTestCase):
                 if revoke:
                     return client.post(MANAGEMENT, {"action": "revoke_invite", "id": invite["id"]}, format="json")
                 return client.post(INTAKE, self.body, format="json", HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
-                                   HTTP_X_REGISTRATION_INVITATION=invite["token"])
+                                   HTTP_X_REGISTRATION_INVITATION=invite["token"], HTTP_X_REGISTRATION_CODE=code)
             finally:
                 close_old_connections()
         with ThreadPoolExecutor(max_workers=2) as workers:

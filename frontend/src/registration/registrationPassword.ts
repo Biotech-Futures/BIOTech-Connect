@@ -8,10 +8,11 @@
  *
  * A student someone else registered (a teammate, their supervisor or an
  * admin) is emailed a link to that page with a token of their own
- * (?token=), which lasts 14 days. Registered without all their guardian's
+ * (?token=), which lasts until submissions close. Registered without all their guardian's
  * details, they give those too (GET registration/password/ says so).
  */
 import { apiErrorFromResponse } from '@/utils/apiError'
+import type { AboutYouAnswers } from '@/registration/registration'
 import { buildSessionHeaders, resetCsrfToken, setCsrfToken } from '@/utils/csrf'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
@@ -67,6 +68,10 @@ export interface RegistrationPasswordCheck {
   guardian: RegistrationGuardian | null
   /** Registered by others: they agree to the BIOTech Futures policies here. */
   needsPolicies: boolean
+  /** Registered by others: they give their gender here. */
+  needsGender: boolean
+  /** What who registered them gave, to keep or correct; '' for none. */
+  gender: string
 }
 
 /** Whether the token still works, and whether they give their guardian too. */
@@ -78,16 +83,19 @@ export async function checkRegistrationPassword(token: string): Promise<Registra
     needsGuardian: data?.needsGuardian === true,
     guardian: data?.guardian ?? null,
     needsPolicies: data?.needsPolicies === true,
+    needsGender: data?.needsGender === true,
+    gender: typeof data?.gender === 'string' ? data.gender : '',
   }
 }
 
-/** Set their password (with their guardian, and agreeing to the policies,
- *  when asked): whether they're signed in by it. */
+/** Set their password (with their guardian, agreeing to the policies, and
+ *  their gender and pronouns, when asked): whether they're signed in by it. */
 export async function setRegistrationPassword(
   token: string,
   password: string,
   guardian?: RegistrationGuardian,
   policiesAgreed = false,
+  aboutYou?: AboutYouAnswers,
 ): Promise<boolean> {
   const response = await fetch(ENDPOINT, {
     method: 'POST',
@@ -98,6 +106,7 @@ export async function setRegistrationPassword(
       password,
       ...(guardian ? { guardian } : {}),
       ...(policiesAgreed ? { policiesAgreed } : {}),
+      ...aboutYou,
     }),
   })
   if (!response.ok) throw await apiErrorFromResponse(response, 'Could not set your password. Please try again.')

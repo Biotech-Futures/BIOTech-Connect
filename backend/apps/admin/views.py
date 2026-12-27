@@ -1941,6 +1941,18 @@ class SystemEmailMailApiView(APIView):
         return Response(get_mail_api_state())
 
 
+class FailedEmailChecksView(APIView):
+    """GET /api/v1/admin/email-log/email-checks/ — the email checks
+    QuickEmailVerification didn't answer, newest first."""
+
+    permission_classes = [IsAuthenticated, IsAdminScoped]
+
+    def get(self, request):
+        from apps.admin.services.email_verification import get_failed_checks
+
+        return Response(get_failed_checks())
+
+
 class ScheduledJobsView(APIView):
     """GET /api/v1/admin/scheduled-jobs/ — the timed jobs the backend runs
     itself, and each one's last run (see ``management.scheduler``)."""

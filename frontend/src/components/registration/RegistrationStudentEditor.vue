@@ -27,7 +27,14 @@
         :required="markRequired"
         wide
         @blur="emit('box-left', 'email')"
-      />
+      >
+        <template #error>
+          <EmailBoxError
+            :error="fieldError('email')"
+            :state="ownEmail ? emailState?.(`${prefix}.email`, student.email) : undefined"
+          />
+        </template>
+      </RegistrationTextField>
       <!-- Checked as it's left: a warning, under it (Submit asks for it to be ticked). -->
       <EmailCheckNote
         class="student-editor__note"
@@ -105,6 +112,17 @@
         />
       </div>
 
+      <!-- A supervisor's or an admin's to answer, if they know. -->
+      <div v-if="askGender" class="student-editor__grid">
+        <GenderFields
+          :id="safePrefix"
+          v-model:gender="student.gender"
+          v-model:gender-other="student.genderOther"
+          :errors="{ gender: fieldError('gender'), genderOther: fieldError('genderOther') }"
+          theirs
+        />
+      </div>
+
       <RegistrationInterestSelector
         v-if="showInterests"
         :id="fieldId('interests')"
@@ -112,6 +130,20 @@
         label="Area(s) of Interest"
         :show-required="false"
         :error="fieldError('interests')"
+      />
+
+      <!-- Theirs to answer: not asked for a student someone else registers. -->
+      <RegistrationProfileExtras
+        v-if="registrant"
+        v-model:pronouns="student.pronouns"
+        v-model:pronouns-other="student.pronounsOther"
+        v-model:gender="student.gender"
+        v-model:gender-other="student.genderOther"
+        :prefix="prefix"
+        :errors="errors"
+        :preview-url="previewUrl"
+        @photo-selected="emit('photo-selected', $event)"
+        @remove-photo="emit('remove-photo')"
       />
     </template>
 
@@ -165,8 +197,11 @@
 import { computed, watch } from 'vue'
 
 import AppSelect, { type AppSelectOption } from '@/components/AppSelect.vue'
+import EmailBoxError from '@/components/registration/EmailBoxError.vue'
 import EmailCheckNote from '@/components/registration/EmailCheckNote.vue'
+import GenderFields from '@/components/registration/GenderFields.vue'
 import RegistrationInterestSelector from '@/components/registration/RegistrationInterestSelector.vue'
+import RegistrationProfileExtras from '@/components/registration/RegistrationProfileExtras.vue'
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
 import {
   isAustralia,
@@ -191,6 +226,14 @@ const props = withDefaults(
     /** Its boxes' checks, by their paths (registration/emailFieldCheck): the
      *  state for the address (or school) there now. */
     emailState?: (path: string, email: string) => EmailBoxState | undefined
+    /** The student is the one registering, so an account they already have is
+     *  theirs to sign in to instead; not so for one registered by someone else. */
+    ownEmail?: boolean
+    /** Their profile step asks for their pronouns, gender and photo too. */
+    registrant?: boolean
+    /** Asks who registers them for their gender, under their country and state. */
+    askGender?: boolean
+    previewUrl?: string
   }>(),
   {
     allowGuardianDefer: false,
@@ -198,6 +241,10 @@ const props = withDefaults(
     schoolSuggestions: () => [],
     regionSuggestions: () => [],
     emailState: undefined,
+    ownEmail: false,
+    registrant: false,
+    askGender: false,
+    previewUrl: '',
   },
 )
 
@@ -205,6 +252,8 @@ const emit = defineEmits<{
   // Its student's or guardian's email box, or the School, left: the page
   // checks it (registration/emailFieldCheck).
   'box-left': [field: StudentBoxField]
+  'photo-selected': [file: File]
+  'remove-photo': []
 }>()
 const student = defineModel<StudentDetails>('student', { required: true })
 

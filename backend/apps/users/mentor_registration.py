@@ -1,6 +1,8 @@
 """A mentor registering on the public registration page (``journey:
-"mentor"``): their contact details, affiliation, what they'd mentor, how many
-groups and why, and when they're free each week. A University of Sydney
+"mentor"``): their contact details, affiliation, gender
+(``apps.users.gender``), pronouns and a profile photo (both optional), what
+they'd mentor, how many groups and why, and when they're free each week. A
+photo comes as a supervisor's does, as ``mentor``. A University of Sydney
 student also says whether they study Engineering there (PEP hours); a mentor
 in Australia gives their date of birth, Working with Children Check, whether
 they identify as Aboriginal or Torres Strait Islander and the languages they
@@ -13,35 +15,40 @@ password and go on to their profile. As for students, the registration dates
 apply (late links stay student only), an email with an account is refused
 (but a mentor's back for a later year, which comes back active: see
 ``apps.users.returning``), the same request sent again gets the same receipt
-(its Idempotency-Key), and a registration email is sent once it's saved
+(its Idempotency-Key), nothing is saved until they confirm their email with a
+code (``registration_code``), and a registration email is sent once it's saved
 (``registration_mentor``).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import uuid
 from datetime import date, datetime
 
-from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.exceptions import Throttled
 from rest_framework.response import Response
 
 from apps.common.role_names import ROLE_MENTOR, get_role_by_name
+from apps.common.storage import get_profile_image_storage
 from apps.resources.models import RoleAssignmentHistory
 
+from .gender import gender_errors, gender_of
 from .models import AreasOfInterest, MentorProfile, RegistrationSubmission, User, UserInterest
 from .guardian_consent import decode_signature
 from .models.mentor_availability import MentorAvailability
+from .registration_code import closed_while_confirming, confirm_email
 from .registration_intake import (
-    RegistrationWarnings, StrictInput, check_previous, current_window, error_fields, receipt, require_policies, resolve_location,
+    PhotoMetadataInput, RegistrationWarnings, StrictInput, check_previous, current_window, error_fields, limit_submissions,
+    own_photo, receipt, require_policies, resolve_location,
     token_hash,
     valid_invitation,
 )
+from .profile_images import save_profile_image
 from .returning import returning_mentor
 from .serializers import (
     MAILBOX_WHOSE, UNKNOWN_OVERRIDE, StrictBooleanField, mailbox_warning, name_email_warning, refuse_invalid_mailbox,
@@ -49,6 +56,8 @@ from .serializers import (
 )
 
 JOURNEY = "mentor"
+# The file field a mentor's photo comes in.
+PHOTO = "mentor"
 AFFILIATIONS = ("undergraduate", "postgraduate", "hdr", "academic", "industry")
 # Students at university say which year they're in.
 STUDYING = ("undergraduate", "postgraduate")
@@ -96,6 +105,11 @@ class MentorInput(StrictInput):
     firstName = serializers.CharField(max_length=150)
     lastName = serializers.CharField(max_length=150)
     email = serializers.EmailField(max_length=254)
+    pronouns = serializers.CharField(max_length=100, allow_blank=True, default="")
+    pronounsOther = serializers.CharField(max_length=100, allow_blank=True, default="")
+    gender = serializers.CharField(max_length=100, allow_blank=True, default="")
+    genderOther = serializers.CharField(max_length=100, allow_blank=True, default="")
+    profilePhoto = PhotoMetadataInput(allow_null=True, default=None)
     country = serializers.CharField(max_length=255)
     state = serializers.CharField(max_length=255, allow_blank=True, default="")
     affiliation = serializers.ChoiceField(choices=AFFILIATIONS)
@@ -133,7 +147,9 @@ class MentorInput(StrictInput):
         return value
 
     def validate(self, data):
-        errors = {}
+        errors = gender_errors(data)
+        if data["pronouns"] == "Other" and not data["pronounsOther"]:
+            errors["pronounsOther"] = "Enter your pronouns."
         if data["country"].casefold() == "australia" and not data["state"]:
             errors["state"] = "Choose your state or territory."
         if data["affiliation"] == "industry":
@@ -244,6 +260,7 @@ def save_mentor(mentor: dict, now, *, returning: User | None = None) -> User:
     (``returning``, apps.users.returning) gets their account back, active
     again, with this form's details in place of last year's."""
     country, state = resolve_location(mentor)
+    pronouns = mentor["pronounsOther"] if mentor["pronouns"] == "Other" else mentor["pronouns"]
     industry = mentor["affiliation"] == "industry"
     details = {
         "background": mentor["affiliation"],
@@ -266,7 +283,7 @@ def save_mentor(mentor: dict, now, *, returning: User | None = None) -> User:
     if returning is None:
         user = User.objects.create_user(
             email=mentor["email"], first_name=mentor["firstName"], last_name=mentor["lastName"],
-            country=country, state=state,
+            country=country, state=state, pronouns=pronouns, gender=gender_of(mentor),
             account_status=User.AccountStatus.ACTIVE, is_active=True, activated_at=now,
         )
         RoleAssignmentHistory.objects.create(user=user, role=mentor_role, valid_from=now, valid_to=None)
@@ -275,6 +292,9 @@ def save_mentor(mentor: dict, now, *, returning: User | None = None) -> User:
         user = returning
         user.first_name, user.last_name = mentor["firstName"], mentor["lastName"]
         user.country, user.state = country, state
+        # Pronouns are optional: theirs stay unless some are sent.
+        user.pronouns = pronouns or user.pronouns
+        user.gender = gender_of(mentor)
         user.activate(save=False)
         user.save()
         # Their mentor role, unless they still hold it.
@@ -325,16 +345,13 @@ def mentor_warnings(mentor: dict, answers) -> list[dict]:
 def register_mentor(request, raw: dict) -> Response:
     """Save a mentor's registration and answer with its receipt (see the
     module's notes): 201, or 200 for the same request sent again."""
-    from .views import REGISTRATION_PER_IP_LIMIT, REGISTRATION_WINDOW_SECONDS, _client_ip
-
     parser = MentorIntakeInput(data=raw)
     if not parser.is_valid():
         errors = error_fields(parser.errors)
         raise serializers.ValidationError({key.removeprefix("payload."): value for key, value in errors.items()})
     require_policies(parser.validated_data)
     mentor = parser.validated_data["payload"]["mentor"]
-    if request.FILES:
-        raise serializers.ValidationError({"detail": "A mentor's registration has no files."})
+    photo = own_photo(request, mentor, PHOTO)
     key_value = request.headers.get("Idempotency-Key")
     try:
         key = uuid.UUID(key_value) if key_value and len(key_value) <= 64 else None
@@ -345,15 +362,16 @@ def register_mentor(request, raw: dict) -> Response:
     raw_token = request.headers.get("X-Registration-Invitation", "")
     actor = request.user if request.user.is_authenticated else None
     fingerprint = {"request": raw, "actor": getattr(actor, "pk", None), "invitation": token_hash(raw_token)}
+    # Only with one, so a request sent before photos were taken is still itself.
+    if photo:
+        fingerprint["photo"] = hashlib.sha256(photo.read()).hexdigest()
+        photo.seek(0)
     digest = token_hash(json.dumps(fingerprint, sort_keys=True, separators=(",", ":"), allow_nan=False))
     previous = check_previous(key, digest)
     if previous:
         return Response(receipt(previous))
-    rate_key = f"registration_ip:{_client_ip(request)}"
-    attempts = cache.get(rate_key, 0)
-    if attempts >= REGISTRATION_PER_IP_LIMIT:
-        raise Throttled(wait=REGISTRATION_WINDOW_SECONDS)
-    cache.set(rate_key, attempts + 1, REGISTRATION_WINDOW_SECONDS)
+    limit_submissions(request)
+    created_file = None
     try:
         with transaction.atomic():
             window = current_window(lock=True)
@@ -363,7 +381,7 @@ def register_mentor(request, raw: dict) -> Response:
             now = timezone.now()
             # Late links are a student's own: one given here is refused.
             valid_invitation(raw_token, window, now, journey=JOURNEY)
-            if not window.is_open(now):
+            if not window.is_open(now) and not closed_while_confirming(mentor["email"], window, now):
                 raise serializers.ValidationError({"detail": "Registration is closed. Contact an administrator."})
             if mentor_email_taken(mentor["email"], window):
                 raise _taken()
@@ -375,6 +393,7 @@ def register_mentor(request, raw: dict) -> Response:
             warnings = mentor_warnings(mentor, answers)
             if warnings:
                 raise RegistrationWarnings(warnings)
+            confirm_email(request, mentor["email"], mentor["firstName"], now)
             returning = returning_mentor(mentor["email"], window)
             user = save_mentor(mentor, now, returning=returning)
             User.objects.filter(pk=user.pk).update(policies_agreed_at=now)
@@ -382,16 +401,24 @@ def register_mentor(request, raw: dict) -> Response:
                 idempotency_key=key, request_digest=digest, window=window, student=user,
                 student_count=0, journey=JOURNEY, created_by=actor, source={"method": JOURNEY},
             )
+            if photo:
+                created_file = save_profile_image(user=user, uploaded_file=photo)
             # Its registration email, once it's saved (System Emails > Registration).
             from .registration_emails import send_registration_emails
 
             transaction.on_commit(lambda: send_registration_emails(JOURNEY, [user]))
             response = receipt(submission)
     except IntegrityError:
+        if created_file:
+            get_profile_image_storage().delete(created_file)
         previous = check_previous(key, digest)
         if previous:
             return Response(receipt(previous))
         if User.objects.filter(email__iexact=mentor["email"]).exists():
             raise _taken()
+        raise
+    except Exception:
+        if created_file:
+            get_profile_image_storage().delete(created_file)
         raise
     return Response(response, status=201)

@@ -23,6 +23,7 @@ LOCMEM = "django.core.mail.backends.locmem.EmailBackend"
 def mentor_body(**changes):
     mentor = {
         "firstName": "Jordan", "lastName": "Ng", "email": "Jordan.Ng@uni.example.test",
+        "gender": "Non-binary", "genderOther": "",
         "country": "Australia", "state": "NSW",
         "affiliation": "postgraduate", "institution": "University of Sydney", "company": "",
         "universityYear": "2", "fieldOfStudy": "Bioengineering",
@@ -297,7 +298,8 @@ class MentorRegistrationTests(RegistrationSetup, TestCase):
     def test_the_mentor_gets_their_registration_email_once(self):
         with self.captureOnCommitCallbacks(execute=True):
             self.register()
-        [sent] = mail.outbox
+        # The code that confirmed their address, then this.
+        [_, sent] = mail.outbox
         self.assertEqual(sent.to, ["jordan.ng@uni.example.test"])
         self.assertEqual(sent.subject, "BIOTech Futures: Registration")
         html = sent.alternatives[0][0]

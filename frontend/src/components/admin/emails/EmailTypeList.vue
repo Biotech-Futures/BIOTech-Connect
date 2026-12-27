@@ -27,6 +27,18 @@
     >
       <span class="email-type-list__name">All emails</span>
     </button>
+    <!-- Not an email: the checks on addresses that failed. -->
+    <button
+      v-if="withAll"
+      type="button"
+      class="email-type-list__item"
+      :class="{ 'is-selected': selectedKey === EMAIL_CHECKS_KEY }"
+      :aria-current="selectedKey === EMAIL_CHECKS_KEY ? 'true' : undefined"
+      data-test="email-checks"
+      @click="emit('select', EMAIL_CHECKS_KEY)"
+    >
+      <span class="email-type-list__name">QuickEmailVerification</span>
+    </button>
 
     <p v-if="!filtered.length" class="email-type-list__empty">
       No emails match “{{ query }}”.
@@ -93,7 +105,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { nameParts, type SystemEmailTemplate } from '@/utils/systemEmail'
+import { EMAIL_CHECKS_KEY, nameParts, type SystemEmailTemplate } from '@/utils/systemEmail'
 
 const props = defineProps<{
   templates: SystemEmailTemplate[]
@@ -114,14 +126,28 @@ const GROUPS: [string, string[]][] = [
   // Someone registering themselves; then by whom someone else was registered.
   [
     'Self registration',
-    ['registration_student', 'registration_group', 'registration_mentor', 'registration_new_supervisor']
+    [
+      'registration_code',
+      'registration_student',
+      'registration_group',
+      'registration_mentor',
+      'registration_new_supervisor'
+    ]
   ],
-  ['Registered by student', ['registration_named_supervisor']],
+  [
+    'Registered by student',
+    ['registration_by_teammate', 'registration_by_teammate_returning', 'registration_named_supervisor']
+  ],
   [
     'Registered by supervisor',
-    ['registration_by_supervisor', 'registration_supervisor', 'supervisor_registration_status']
+    [
+      'registration_by_supervisor',
+      'registration_by_supervisor_returning',
+      'registration_supervisor',
+      'supervisor_registration_status'
+    ]
   ],
-  ['Registered by admin', ['registration_by_admin']],
+  ['Registered by admin', ['registration_by_admin', 'registration_by_admin_returning']],
   [
     'Guardians',
     [

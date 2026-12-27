@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { routerKey } from 'vue-router'
 
+import { pickAppSelect } from '@/__tests__/appSelect'
 import SetPasswordPage from '@/views/SetPasswordPage.vue'
 import { heldRegistrationPassword, holdRegistrationPassword } from '@/registration/registrationPassword'
 import { useAuthStore } from '@/stores/auth'
@@ -226,6 +227,96 @@ describe('from a registration email', () => {
     expect(wrapper.find('.guardian-fields').exists()).toBe(false)
     expect(wrapper.find('[data-test="policies-agree"]').exists()).toBe(false)
     expect(wrapper.find('#new-password').exists()).toBe(true)
+  })
+
+  it('asks their gender when it is not on file, and sends it with their password', async () => {
+    const send = vi.fn(async (url: string, init?: RequestInit) => {
+      if (!String(url).includes('/registration/password/')) return json({ id: 7, must_change_password: false })
+      return init?.method === 'POST'
+        ? json({ signedIn: true, csrfToken: 'rotated' })
+        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsGender: true })
+    })
+    vi.stubGlobal('fetch', send)
+    const wrapper = opened()
+    await flushPromises()
+    const posts = () => calls(send).filter((call) => call.method === 'POST')
+
+    await choosePassword(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Choose an answer.')
+    expect(posts()).toEqual([])
+
+    await pickAppSelect(wrapper, '#set-password-gender', 'Non-binary')
+    await pickAppSelect(wrapper, '#set-password-pronouns', 'They/them')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(posts()).toHaveLength(1)
+    expect(posts()[0]!.body).toMatchObject({
+      password: 'a-good-password', gender: 'Non-binary', pronouns: 'They/them',
+    })
+    expect(router.replace).toHaveBeenCalledWith('/profile')
+  })
+
+  it('fills in the gender their supervisor gave, to keep or correct', async () => {
+    const send = vi.fn(async (url: string, init?: RequestInit) => {
+      if (!String(url).includes('/registration/password/')) return json({ id: 7, must_change_password: false })
+      return init?.method === 'POST'
+        ? json({ signedIn: true, csrfToken: 'rotated' })
+        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsGender: true, gender: 'Agender' })
+    })
+    vi.stubGlobal('fetch', send)
+    const wrapper = opened()
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('#set-password-genderOther').element.value).toBe('Agender')
+    await choosePassword(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const post = calls(send).find((call) => call.method === 'POST')
+    expect(post!.body).toMatchObject({
+      gender: 'I use a different term (please specify)', genderOther: 'Agender',
+    })
+  })
+
+  it.each([
+    ['opens their profile once their photo is saved too', 200],
+    ["says when only their photo couldn't be saved", 500],
+  ])('%s', async (_what, status) => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:chosen', revokeObjectURL: () => {} }))
+    const sent: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url)
+      if (init?.method === 'POST') sent.push(path)
+      if (path.includes('/profile-image/')) {
+        expect(((init!.body as FormData).get('image') as File).name).toBe('me.png')
+        return json({}, status)
+      }
+      if (!path.includes('/registration/password/')) return json({ id: 7, csrfToken: 'csrf' })
+      return init?.method === 'POST'
+        ? json({ signedIn: true, csrfToken: 'rotated' })
+        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsGender: true })
+    }))
+    const wrapper = opened()
+    await flushPromises()
+    const input = wrapper.get('#set-password-profilePhoto')
+    Object.defineProperty(input.element, 'files', { value: [new File(['photo'], 'me.png', { type: 'image/png' })] })
+    await input.trigger('change')
+    expect(wrapper.get('.photo-field__preview img').attributes('src')).toBe('blob:chosen')
+
+    await choosePassword(wrapper)
+    await pickAppSelect(wrapper, '#set-password-gender', 'Prefer not to answer')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    // After the password, as it needs them signed in.
+    expect(sent.map((path) => path.split('/').at(-2))).toEqual(['password', 'profile-image'])
+    if (status === 200) {
+      expect(router.replace).toHaveBeenCalledWith('/profile')
+    } else {
+      expect(router.replace).not.toHaveBeenCalled()
+      expect(wrapper.get('[role="alert"]').text()).toContain("your photo couldn't be uploaded")
+      expect(wrapper.get('a.primary-action').attributes('href')).toBe('/profile')
+    }
   })
 
   it('says so when the link has expired, and offers sign in', async () => {

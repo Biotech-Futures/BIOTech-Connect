@@ -2,7 +2,8 @@
  * The public registration's progress (role, option, step and what's typed),
  * kept in this browser tab, so a refresh or a visit to another page loses
  * nothing. Session storage, not local: it goes when the tab closes, as many
- * register on shared school computers. Cleared once the registration is submitted.
+ * register on shared school computers. A profile photo isn't kept (a file can't
+ * be). Cleared once the registration is submitted.
  */
 import type { RegistrationForms, RegistrationJourney } from './registration'
 
@@ -12,8 +13,8 @@ const KEY = 'biotech.registration.draft'
 // 4: a group's Support step gone (its guardian on Your profile, its
 // supervisor on Group). 6: a mentor's hours a week, relevant background and
 // how they'd mentor gone (the server refuses them). 7: a supervisor's own
-// registration. 8: pronouns and a profile photo gone.
-const VERSION = 8
+// registration. 8: pronouns and a profile photo gone. 9: both back, with gender.
+const VERSION = 9
 
 export type RegistrationDraft = {
   version: number
@@ -42,7 +43,10 @@ export function readDraft(invitationToken?: string | null): RegistrationDraft | 
 
 export function saveDraft(draft: Omit<RegistrationDraft, 'version'>) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify({ ...draft, version: VERSION }))
+    sessionStorage.setItem(
+      KEY,
+      JSON.stringify({ ...draft, version: VERSION }, (key, value) => (key === 'profilePhoto' ? null : value)),
+    )
   } catch {
     // Storage unavailable (private mode, full): progress just isn't kept.
   }

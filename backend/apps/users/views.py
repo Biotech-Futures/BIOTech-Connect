@@ -79,7 +79,8 @@ logger = logging.getLogger(__name__)
 # Mirrors the per-IP throttle pattern in apps/services/views.py so anonymous
 # registration cannot be used to enumerate the user table or to script bulk
 # StudentProfile creation. Tuned generously since real registrations are slow.
-REGISTRATION_PER_IP_LIMIT = 10
+# A class registering at school shares one connection.
+REGISTRATION_PER_IP_LIMIT = 100
 REGISTRATION_WINDOW_SECONDS = 900  # 15 min
 
 
@@ -179,11 +180,14 @@ class SetPasswordView(APIView):
             )
         # A student, mentor or supervisor someone else registered agrees to the
         # BIOTech Futures policies here, as the registration form asks.
+        # They give their gender here too, and pronouns, as that form asks.
+        from .gender import require_about_you
         from .registration_password import require_policies_agreed
 
         agreeing = require_policies_agreed(request.user, request.data)
+        answered = require_about_you(request.user, request.data)
         request.user.set_password(password)
-        fields = ["password"]
+        fields = ["password", *answered]
         if agreeing:
             request.user.policies_agreed_at = timezone.now()
             fields.append("policies_agreed_at")
@@ -992,13 +996,17 @@ def _registration_groups(user_ids) -> dict:
     """Each student's group from registering, by user id, while it's still
     there: where My Groups puts them back when they return to its Waiting
     Area. Students who registered without one aren't in it."""
-    return dict(
-        RegistrationStudent.objects.filter(
-            student_id__in=user_ids,
-            submission__group__isnull=False,
-            submission__group__deleted_at__isnull=True,
-        ).values_list("student_id", "submission__group_id")
+    from django.db.models.functions import Coalesce
+
+    registered = dict(
+        RegistrationStudent.objects.annotate(registered_group=Coalesce("group_id", "submission__group_id"))
+        .filter(student_id__in=user_ids, registered_group__isnull=False)
+        .values_list("student_id", "registered_group")
     )
+    there = set(
+        Groups.objects.filter(pk__in=registered.values(), deleted_at__isnull=True).values_list("pk", flat=True)
+    )
+    return {user_id: group_id for user_id, group_id in registered.items() if group_id in there}
 
 
 def _supervised_student_row(profile):

@@ -151,6 +151,7 @@ urlpatterns = [
     path('scheduled-jobs/', views.ScheduledJobsView.as_view(), name='scheduled-jobs'),
     path('email-log/', views.SystemEmailLogView.as_view(), name='email-log'),
     path('email-log/unseen/', views.SystemEmailUnseenFailuresView.as_view(), name='email-log-unseen'),
+    path('email-log/email-checks/', views.FailedEmailChecksView.as_view(), name='email-log-email-checks'),
     path('email-log/mail-api/', views.SystemEmailMailApiView.as_view(), name='email-log-mail-api'),
     path('email-log/<str:key>/resend/', views.SystemEmailResendView.as_view(), name='email-log-resend'),
 

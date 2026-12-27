@@ -27,7 +27,7 @@ const submitForm = async (page: { vm: unknown; get: (selector: string) => { trig
 }
 
 const studentCsv = () =>
-  `${registrationCsvTemplate()}Alex,Morgan,alex@example.test,High School,10,Australia,NSW,Biomedical Innovations,Taylor,Morgan,taylor@example.test,Parent,,\r\n`
+  `${registrationCsvTemplate()},,Alex,Morgan,alex@example.test,High School,10,Australia,NSW,,Biomedical Innovations,Taylor,Morgan,taylor@example.test,Parent,,\r\n`
 
 type PageSetup = {
   currentStep: number
@@ -106,6 +106,7 @@ const prepareStudent = async (wrapper: VueWrapper) => {
     country: 'Australia',
     state: 'NSW',
     interests: ['Biomedical Innovations'],
+    gender: 'Non-binary',
   })
   Object.assign(setup.forms.studentIndividual.student.guardian, {
     firstName: 'Taylor',
@@ -142,6 +143,7 @@ const prepareMentor = async (wrapper: VueWrapper) => {
     wwccNumber: 'WWC0012345E',
     indigenous: 'no',
     languages: ['English'],
+    gender: 'Prefer not to answer',
   })
   await wrapper.vm.$nextTick()
   // Signed on Review, as the box there would.
@@ -169,7 +171,7 @@ const prepareSupervisorStudent = async (wrapper: VueWrapper) => {
 
 const submit = async (wrapper: VueWrapper) => {
   await submitForm(wrapper)
-  await wrapper.vm.$nextTick()
+  await flushPromises()
 }
 
 const successfulGateway = (journey: 'student_individual' | 'mentor'): RegistrationGateway => ({
@@ -241,9 +243,8 @@ describe('registration gateway UI integration', () => {
         source: { method: 'student_individual' },
       },
     })
-    // No pronouns or photo: the page no longer asks for them.
-    expect(JSON.parse(serialized).payload.students[0]).not.toHaveProperty('pronouns')
-    expect(JSON.parse(serialized).payload.students[0]).not.toHaveProperty('profilePhoto')
+    // Their gender, with the pronouns and photo they didn't give.
+    expect(JSON.parse(serialized).payload.students[0]).toMatchObject({ pronouns: '', gender: 'Non-binary', profilePhoto: null })
     wrapper.unmount()
   })
 
@@ -297,6 +298,122 @@ describe('registration gateway UI integration', () => {
     })
     expect(wrapper.get('.success-body h3').text()).toBe('Registration Complete')
     wrapper.unmount()
+  })
+
+  describe('confirming their email', () => {
+    const asked = (resendIn = 60): RegistrationGatewayResult => ({
+      ok: false,
+      message: 'Confirm your email to finish registering.',
+      confirmEmail: { email: 'alex@example.com', sent: true, resendIn },
+    })
+    const saved: RegistrationGatewayResult = {
+      ok: true,
+      receipt: {
+        referenceCode: 'REG-1',
+        journey: 'student_individual',
+        studentCount: 1,
+        submittedAt: '2026-09-02T06:00:00.000Z',
+      },
+    }
+    const typeCode = async (wrapper: VueWrapper, code: string) => {
+      await wrapper.get('#registration-code').setValue(code)
+      await flushPromises()
+    }
+
+    it('asks for the code instead of the form, then sends the same registration with it', async () => {
+      const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValueOnce(asked()).mockResolvedValueOnce(saved)
+      const wrapper = mountWithGateway({ submit: send })
+      await prepareStudent(wrapper)
+      await submit(wrapper)
+      expect(wrapper.get('h1').text()).toBe('Confirm your email')
+      expect(wrapper.text()).toContain('alex@example.com')
+      expect(wrapper.find('.form-surface').exists()).toBe(false)
+
+      await typeCode(wrapper, '123456')
+      expect(send).toHaveBeenCalledTimes(2)
+      const [[request, options], [again, withCode]] = send.mock.calls as unknown as [
+        [unknown, Record<string, unknown>],
+        [unknown, Record<string, unknown>],
+      ]
+      expect(options.emailCode).toBeUndefined()
+      expect(again).toEqual(request)
+      expect(withCode).toEqual({ ...options, emailCode: '123456' })
+      expect(wrapper.find('.success-body').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('keeps asking after a wrong code, or when the server is not reached', async () => {
+      const send = vi
+        .fn<RegistrationGateway['submit']>()
+        .mockResolvedValueOnce(asked())
+        .mockResolvedValueOnce({ ok: false, message: 'Check it.', fieldErrors: { emailCode: "That code isn't right." } })
+        .mockResolvedValueOnce({ ok: false, message: 'The registration service could not be reached.' })
+        .mockResolvedValueOnce(saved)
+      const wrapper = mountWithGateway({ submit: send })
+      await prepareStudent(wrapper)
+      await submit(wrapper)
+      await typeCode(wrapper, '111111')
+      expect(wrapper.get('#registration-code-error').text()).toBe("That code isn't right.")
+      await typeCode(wrapper, '222222')
+      expect(wrapper.get('#registration-code-error').text()).toBe('The registration service could not be reached.')
+      await typeCode(wrapper, '123456')
+      expect(wrapper.find('.success-body').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('sends it again without a code', async () => {
+      const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValueOnce(asked(0)).mockResolvedValueOnce(asked(60))
+      const wrapper = mountWithGateway({ submit: send })
+      await prepareStudent(wrapper)
+      await submit(wrapper)
+      await wrapper.get('[data-test="send-code-again"]').trigger('click')
+      await flushPromises()
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(send.mock.calls[1]![1]).not.toHaveProperty('emailCode')
+      expect(send.mock.calls[1]![1]?.idempotencyKey).toBe(send.mock.calls[0]![1]?.idempotencyKey)
+      expect(wrapper.text()).toContain("We've sent the code again.")
+      wrapper.unmount()
+    })
+
+    it('goes back to Review, with everything as they left it', async () => {
+      const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue(asked())
+      const wrapper = mountWithGateway({ submit: send })
+      await prepareStudent(wrapper)
+      await submit(wrapper)
+      // Only a mentor signs: their box opens empty again, so it's signed again.
+      setupOf(wrapper).forms.mentor.signature = 'data:image/png;base64,iVBORw0KGgo='
+      await wrapper.get('[data-test="back-to-form"]').trigger('click')
+      await flushPromises()
+      const setup = setupOf(wrapper)
+      expect(wrapper.find('#registration-code').exists()).toBe(false)
+      expect(setup.currentStep).toBe(3)
+      expect(setup.forms.studentIndividual.student.firstName).toBe('Alex')
+      expect(setup.forms.mentor.signature).toBe('')
+      // Submitted again, it asks for the code again.
+      await submit(wrapper)
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('#registration-code').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('goes back to the form when something in it is refused after all', async () => {
+      const send = vi
+        .fn<RegistrationGateway['submit']>()
+        .mockResolvedValueOnce(asked())
+        .mockResolvedValueOnce({
+          ok: false,
+          message: 'Check the highlighted fields.',
+          fieldErrors: { 'studentIndividual.student.email': 'An account with this email already exists.' },
+        })
+      const wrapper = mountWithGateway({ submit: send })
+      await prepareStudent(wrapper)
+      await submit(wrapper)
+      await typeCode(wrapper, '123456')
+      expect(wrapper.find('#registration-code').exists()).toBe(false)
+      expect(setupOf(wrapper).currentStep).toBe(0)
+      expect(wrapper.text()).toContain('An account with this email already exists.')
+      wrapper.unmount()
+    })
   })
 
   it('requires a separate acknowledgement for each warning', async () => {
@@ -777,46 +894,121 @@ describe('registration gateway UI integration', () => {
     wrapper.unmount()
   })
 
-  it('registers Register one student with students added as one group', async () => {
-    const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({
-      ok: true,
-      receipt: {
-        referenceCode: 'REG-3001',
-        journey: 'supervisor_group',
-        studentCount: 2,
-        submittedAt: '2026-10-07T06:00:00Z',
-      },
+  describe('Assign to Group on Register one student', () => {
+    const groups = (students: number) => [
+      { id: 7, name: 'BTF07', students, full: students >= 5, interests: ['Space & Astrobiology'] },
+      { id: 8, name: 'BTF08', students: 5, full: true, interests: [] },
+      { id: 9, name: 'BTF09', students: 0, full: false, interests: [] },
+    ]
+    let inBtf07 = 4
+    const mountWithGroups = async (send: RegistrationGateway['submit']) => {
+      inBtf07 = 4
+      const fetchGroups = vi.fn(async (url: unknown) =>
+        new Response(JSON.stringify(String(url).includes('/registration/groups/') ? groups(inBtf07) : {})),
+      )
+      vi.stubGlobal('fetch', fetchGroups)
+      const wrapper = mountSupervisorWithGateway({ submit: send })
+      await prepareSupervisorStudent(wrapper)
+      await flushPromises()
+      return wrapper
+    }
+    const picker = (wrapper: VueWrapper) =>
+      wrapper.findAllComponents({ name: 'AppSelect' }).find((select) => select.props('id') === 'supervisorIndividual-groupId')!
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('offers the groups with room, after the interests, and full ones only to see', async () => {
+      const wrapper = await mountWithGroups(vi.fn())
+      expect(picker(wrapper).props('options')).toEqual([
+        { value: '7', label: 'BTF07', detail: '4 of 5 students', disabled: false },
+        { value: '8', label: 'BTF08', detail: 'Full', disabled: true },
+        { value: '9', label: 'BTF09', detail: '0 of 5 students', disabled: false },
+      ])
+      const html = wrapper.html()
+      expect(html.indexOf('interest-selector')).toBeLessThan(html.indexOf('or-divider'))
+      expect(html.indexOf('or-divider')).toBeLessThan(html.indexOf('supervisorIndividual-groupId'))
+      wrapper.unmount()
     })
+
+    it("shows the group's areas in place of theirs, until it's cleared", async () => {
+      const wrapper = await mountWithGroups(vi.fn())
+      const setup = setupOf(wrapper)
+      setup.forms.supervisorIndividual.groupId = '7'
+      await wrapper.vm.$nextTick()
+      const selector = wrapper.get('.interest-selector')
+      expect(selector.attributes('disabled')).toBeDefined()
+      expect(selector.text()).toContain('From BTF07.')
+      const ticked = selector.findAll<HTMLInputElement>('input').filter((box) => box.element.checked)
+      expect(ticked.map((box) => box.element.value)).toEqual(['Space & Astrobiology'])
+      // One with no areas of its own leaves them theirs, as does none.
+      for (const groupId of ['9', '']) {
+        setup.forms.supervisorIndividual.groupId = groupId
+        await wrapper.vm.$nextTick()
+        expect(wrapper.get('.interest-selector').attributes('disabled')).toBeUndefined()
+      }
+      expect(setup.forms.supervisorIndividual.student.interests).toEqual(['Biomedical Innovations'])
+      wrapper.unmount()
+    })
+
+    it('registers them into it, says so, and looks again at which have room', async () => {
+      const send = vi.fn<RegistrationGateway['submit']>().mockImplementation(async () => {
+        inBtf07 = 5
+        return {
+          ok: true,
+          receipt: {
+            referenceCode: 'REG-9', journey: 'supervisor_individual', studentCount: 1, submittedAt: '2026-10-07T06:00:00Z',
+          },
+        }
+      })
+      const wrapper = await mountWithGroups(send)
+      setupOf(wrapper).forms.supervisorIndividual.groupId = '7'
+      await submit(wrapper)
+      expect(send).toHaveBeenCalledOnce()
+      expect((send.mock.calls[0]![0].payload as { groupId: string }).groupId).toBe('7')
+      expect(wrapper.get('[data-test="registered-note"]').text()).toContain('is registered in BTF07.')
+      expect(setupOf(wrapper).forms.supervisorIndividual.groupId).toBe('')
+      expect(picker(wrapper).props('options')[0]).toMatchObject({ detail: 'Full', disabled: true })
+      wrapper.unmount()
+    })
+
+    it('says when the group filled up meanwhile', async () => {
+      const send = vi.fn<RegistrationGateway['submit']>().mockImplementation(async () => {
+        inBtf07 = 5
+        return {
+          ok: false,
+          message: 'Check the highlighted fields.',
+          fieldErrors: { 'supervisorIndividual.groupId': 'BTF07 already has 5 students. Choose another group.' },
+        }
+      })
+      const wrapper = await mountWithGroups(send)
+      setupOf(wrapper).forms.supervisorIndividual.groupId = '7'
+      await submit(wrapper)
+      expect(wrapper.text()).toContain('BTF07 already has 5 students. Choose another group.')
+      expect(setupOf(wrapper).forms.supervisorIndividual.groupId).toBe('')
+      wrapper.unmount()
+    })
+  })
+
+  it("sends a supervisor's group's interests for every student in it", async () => {
+    const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({ ok: false, message: 'Stop here.' })
     const wrapper = mountSupervisorWithGateway({ submit: send })
     await prepareSupervisorStudent(wrapper)
-    const setup = setupOf(wrapper) as unknown as {
-      forms: { supervisorIndividual: { student: object; extraStudents: object[] } }
-    }
-    setup.forms.supervisorIndividual.extraStudents.push({
-      ...setup.forms.supervisorIndividual.student,
-      firstName: 'Sam',
-      email: 'sam@example.com',
-      emailConfirm: 'sam@example.com',
-      interests: ['Water & Energy Tech'],
-    })
-    // Students added: registered from Review, as before.
-    setupOf(wrapper).currentStep = 1
+    const setup = setupOf(wrapper)
+    const { student } = setup.forms.supervisorIndividual
+    setup.journey = 'supervisor_group'
+    setup.forms.supervisorGroup.interests = ['Water & Energy Tech', 'Space & Astrobiology']
+    setup.forms.supervisorGroup.students = ['alex', 'sam'].map((name) => ({
+      ...student,
+      email: `${name}@example.com`,
+      emailConfirm: `${name}@example.com`,
+      interests: [],
+    }))
+    setup.currentStep = 2
     await wrapper.vm.$nextTick()
     await submit(wrapper)
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
-
-    const request = send.mock.calls[0]![0] as {
-      journey: string
-      payload: { students: Array<{ firstName: string; interests: string[] }>; interests: string[] }
-    }
-    expect(request.journey).toBe('supervisor_group')
-    expect(request.payload.students.map((student) => student.firstName)).toEqual(['Alex', 'Sam'])
-    // The group's interests are theirs; the members have none of their own.
-    expect(request.payload.interests).toEqual(['Biomedical Innovations', 'Water & Energy Tech'])
-    expect(request.payload.students.every((student) => !student.interests.length)).toBe(true)
-    // Then the saved registration's page, as before.
-    await vi.waitFor(() => expect(wrapper.find('.success-body').exists()).toBe(true))
-    expect(wrapper.find('[data-test="registered-note"]').exists()).toBe(false)
+    expect(send).toHaveBeenCalledOnce()
+    const { payload } = send.mock.calls[0]![0] as { payload: { students: { interests: string[] }[]; interests: string[] } }
+    expect(payload.interests).toEqual(['Water & Energy Tech', 'Space & Astrobiology'])
+    expect(payload.students.map((each) => each.interests)).toEqual([payload.interests, payload.interests])
     wrapper.unmount()
   })
 

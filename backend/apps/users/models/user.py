@@ -84,6 +84,9 @@ class User(AbstractUser):
     activated_at = models.DateTimeField(null=True, blank=True)
     timezone = models.CharField(max_length=64, default="UTC", blank=False)
     pronouns = models.CharField(max_length=100, blank=True)
+    # Asked to report on who takes part (apps.users.gender): a listed choice
+    # or their own term. Never exposed to non-admin users.
+    gender = models.CharField(max_length=100, blank=True, default="")
     # This is a private object key, never a public Azure URL.  URLs are signed
     # only when serializing the authenticated user's profile.
     profile_image_key = models.CharField(max_length=512, blank=True, default="")

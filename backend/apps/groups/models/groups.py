@@ -369,12 +369,12 @@ class GroupCodeReservation(models.Model):
     """A group code (numbers only, see ``new_group_code``) held for a student
     creating a group: shown while they register, so they can save it and
     share it with their teammates, and taken by the group once it's
-    registered (``Groups.create_with_code``). Held for 4 months, as a
-    registered group's is said to be, or until registration ends if that's
-    later (``hold_new``'s ``until``); an expired hold counts for nothing."""
+    registered (``Groups.create_with_code``). Held until the challenge
+    starts, or registration ends if that's later (``hold_new``'s ``until``,
+    registration_intake.codes_held_until); an expired hold counts for nothing."""
 
-    # The least a code is held for (about 4 months), even when registration
-    # ends sooner.
+    # The least a code is held for (about 4 months), even when those are
+    # sooner, or not set.
     HOLD = timedelta(days=122)
 
     code = models.CharField(max_length=12, unique=True)
@@ -391,7 +391,7 @@ class GroupCodeReservation(models.Model):
 
     @classmethod
     def hold_new(cls, until=None) -> "GroupCodeReservation":
-        """Hold a new code until ``until`` (when registration ends), and for
+        """Hold a new code until ``until`` (when the challenge starts), and for
         ``HOLD`` at least. An expired hold of the same code is let go first."""
         now = timezone.now()
         expires_at = max(until, now + cls.HOLD) if until else now + cls.HOLD

@@ -1,0 +1,44 @@
+{% extends "emails/base.html" %}
+{# Sent to someone registering themselves, before their registration is     #}
+{# saved: the code they enter on the page (apps.users.registration_code).   #}
+
+{% block title %}{{ BRAND_NAME }}: Confirm your email{% endblock %}
+
+{% block extra_styles %}
+      .otp-code { font-size: 22px !important; letter-spacing: 0.32em !important; }
+{% endblock %}
+
+{% block preheader %}Enter this code to finish registering.{% endblock %}
+
+{% block footer_reason %}emails about your registration{% endblock %}
+
+{% block content %}
+              <p style="margin:0 0 8px 0; color:#6d7a72; font-size:14px; line-height:1.5;">
+                Hi {{ First_Name|default:"there" }},
+              </p>
+
+              <h1 class="headline" style="margin:0; color:#1a2e23; font-size:26px; line-height:1.2; font-weight:700;">
+                Confirm your email for <span style="color:#307054;">{{ BRAND_NAME }}</span>
+              </h1>
+
+              <p style="margin:14px 0 20px 0; color:#3d4b43; font-size:15px; line-height:1.65;">
+                Thanks for registering for the {{ YEAR }} {{ BRAND_NAME }} Challenge. Enter this code on the registration page to confirm your email address and finish registering.
+              </p>
+
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f4f7f5; border:1px solid #d8e1dc; border-radius:8px; border-collapse:separate;">
+                <tr>
+                  <td align="center" style="padding:18px 18px;">
+                    <span class="otp-code" style="font-family:'SF Mono','Menlo','Consolas','Courier New',monospace; font-size:26px; font-weight:700; letter-spacing:0.4em; color:#1a2e23;">
+                      {{ OTP_CODE }}
+                    </span>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:8px 0 0 0; color:#6d7a72; font-size:12px; line-height:1.55;">
+                This code expires in {{ EXPIRY_MINUTES }} minutes. Don't share it with anyone.
+              </p>
+
+              <p style="margin:22px 0 0 0; color:#6d7a72; font-size:12px; line-height:1.55;">
+                If you didn't register, you can ignore this email. Nothing is saved without the code.
+              </p>
+{% endblock %}

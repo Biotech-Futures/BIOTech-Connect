@@ -33,11 +33,13 @@ from apps.groups.models import (
 from apps.groups.services import sync_supervisor_memberships_for_student
 from apps.resources.models import RoleAssignmentHistory
 from apps.submissions.services import current_cohort
+from .gender import gender_errors, gender_of
 from .models import (
     AreasOfInterest, KnownUniversity, RegistrationInvitation, RegistrationStudent, RegistrationSubmission, RegistrationWindow,
     StudentProfile, StudentSupervisor, SupervisorProfile, User, UserInterest,
 )
 from .profile_images import save_profile_image, validate_profile_image
+from .registration_code import HEADER as CODE_HEADER, EmailCodeNeeded, closed_while_confirming, confirm_email, send_code
 from .returning import restart_guardian_permission, returning_student
 from .serializers import (
     GUARDIAN_TOGETHER, REGISTRATION_OVERRIDES, UNKNOWN_OVERRIDE, StrictBooleanField, UserRegisterBodySerializer,
@@ -46,6 +48,8 @@ from .serializers import (
 
 
 JOURNEY = "student_individual"
+# A supervisor's (or an admin's) Register one student.
+JOURNEY_ONE_STUDENT = "supervisor_individual"
 GROUP_JOURNEYS = {"student_team", "supervisor_group"}
 SUPERVISOR_JOURNEYS = {"supervisor_individual", "supervisor_group", "supervisor_csv"}
 STUDENT_JOURNEYS = [JOURNEY, "student_team", *sorted(SUPERVISOR_JOURNEYS)]
@@ -117,6 +121,10 @@ class StudentInput(StrictInput):
     guardianDeferred = StrictBooleanField(default=False)
     pronouns = serializers.CharField(max_length=100, allow_blank=True, default="")
     pronounsOther = serializers.CharField(max_length=100, allow_blank=True, default="")
+    # Needed from a student registering themselves. A supervisor or an admin may
+    # give their student's; a teammate's is dropped (apps.users.gender).
+    gender = serializers.CharField(max_length=100, allow_blank=True, default="")
+    genderOther = serializers.CharField(max_length=100, allow_blank=True, default="")
     profilePhoto = PhotoMetadataInput(allow_null=True, default=None)
     groupingPreference = serializers.ChoiceField(choices=["", "school_only", "cross_school"], default="")
     overrides = serializers.DictField(child=StrictBooleanField(), default=dict)
@@ -159,6 +167,12 @@ class StudentInput(StrictInput):
                 errors["state"] = "Choose your state or territory."
         if data["pronouns"] == "Other" and not data["pronounsOther"]:
             errors["pronounsOther"] = "Enter your pronouns."
+        if self.context.get("registrant"):
+            errors.update(gender_errors(data))
+        elif self.context.get("supervised"):
+            errors.update(gender_errors(data, own=False))
+        else:
+            data["gender"] = data["genderOther"] = ""
         if errors:
             raise serializers.ValidationError(errors)
         data["email"] = data["email"].lower()
@@ -191,6 +205,19 @@ class GroupInput(StrictInput):
     codeToken = serializers.CharField(max_length=128, required=False, allow_blank=True)
     # The code of a registered group a student is joining instead of creating one.
     joinCode = serializers.CharField(max_length=12, required=False, allow_blank=True)
+    # Register one student: one of their supervisor's groups to put them in.
+    groupId = serializers.IntegerField(min_value=1, required=False)
+
+
+class SheetGroupInput(StrictInput):
+    """A group in a spreadsheet: the students whose rows have the same Group."""
+
+    # As the supervisor typed it, to name it in an error: it gets a BTF name.
+    label = serializers.CharField(max_length=255)
+    # Its students' places in the registration.
+    students = serializers.ListField(child=serializers.IntegerField(min_value=0), max_length=MAX_CSV_ROWS)
+    # Its Area(s) of Interest, which every student in it gets.
+    interests = serializers.ListField(child=serializers.CharField(max_length=255), max_length=100)
 
 
 class PayloadInput(StrictInput):
@@ -203,6 +230,29 @@ class PayloadInput(StrictInput):
     # supervisor, by their email.
     supervisorEmail = serializers.EmailField(max_length=254, required=False, allow_blank=True)
     group = GroupInput(required=False)
+    # Upload student details: the groups its rows make, if any.
+    groups = SheetGroupInput(many=True, required=False)
+
+
+def sheet_group_errors(groups, count) -> dict:
+    """What's wrong with a spreadsheet's groups: each has 2 to 5 of its
+    ``count`` students, none of them in another, and an area of interest."""
+    errors, placed = {}, set()
+    for index, group in enumerate(groups):
+        where, members = f"payload.groups.{index}", group["students"]
+        if len(set(members)) != len(members) or any(place >= count for place in members):
+            errors[f"{where}.students"] = f"{group['label']} has a student who isn't in this registration."
+        elif placed & set(members):
+            errors[f"{where}.students"] = f"A student in {group['label']} is in another group too."
+        elif not 2 <= len(members) <= GROUP_MAX_STUDENTS:
+            errors[f"{where}.students"] = (
+                f"{group['label']} has {len(members)} student{'' if len(members) == 1 else 's'}. "
+                f"A group needs 2 to {GROUP_MAX_STUDENTS}."
+            )
+        if not any(name.strip() for name in group["interests"]):
+            errors[f"{where}.interests"] = f"Enter Group's Area(s) of Interest for {group['label']}."
+        placed |= set(members)
+    return errors
 
 
 class IntakeInput(StrictInput):
@@ -215,6 +265,13 @@ class IntakeInput(StrictInput):
         journey, payload = data["journey"], data["payload"]
         errors = {}
         count = len(payload["students"])
+        if journey != JOURNEY_ONE_STUDENT and (payload.get("group") or {}).get("groupId"):
+            errors["payload.group.groupId"] = "Only Register one student assigns a student to a group."
+        if payload.get("groups"):
+            if journey == "supervisor_csv":
+                errors.update(sheet_group_errors(payload["groups"], count))
+            else:
+                errors["payload.groups"] = "Only a spreadsheet registers several groups."
         if journey in GROUP_JOURNEYS:
             group = payload.get("group") or {}
             joining = bool(group.get("joinCode"))
@@ -230,11 +287,10 @@ class IntakeInput(StrictInput):
                     else "A group must contain two to five students."
                 )
             # Shared interests are optional here: a student group has none
-            # (each member has their own), and nor may Register one student's
-            # group (students added). Register a student group asks for them
-            # on its page.
+            # (they're sent as each member's own). Register a student group
+            # asks for them on its page.
         else:
-            if "group" in payload:
+            if "group" in payload and not (journey == JOURNEY_ONE_STUDENT and payload["group"].get("groupId")):
                 errors["payload.group"] = "This journey does not create a group."
             if journey != "supervisor_csv" and count != 1:
                 errors["payload.students"] = "This journey registers one student."
@@ -273,6 +329,12 @@ class IntakeInput(StrictInput):
             parser = StudentInput(data=raw, context={
                 **self.context,
                 "partial_peer": journey == "student_team" and index > 0,
+                # The one filling in the form, registering themselves.
+                "registrant": (
+                    not self.context.get("legacy") and journey not in SUPERVISOR_JOURNEYS and index == 0
+                ),
+                # Registered by their supervisor or an admin.
+                "supervised": journey in SUPERVISOR_JOURNEYS,
                 "guardian_optional": journey in SUPERVISOR_JOURNEYS or (journey == "student_team" and index > 0),
                 "group": journey in GROUP_JOURNEYS,
             })
@@ -439,6 +501,21 @@ def check_previous(key, digest):
     return previous
 
 
+def limit_submissions(request) -> None:
+    """At most so many registrations sent from one connection in 15 minutes.
+    One sent again with its email's code (``registration_code``) is counted
+    apart, so confirming an address isn't a second registration."""
+    from apps.services.views import _bump_window, _window_retry_after
+
+    from .views import REGISTRATION_PER_IP_LIMIT, REGISTRATION_WINDOW_SECONDS, _client_ip
+
+    kind = "registration_confirm_ip" if request.headers.get(CODE_HEADER) else "registration_ip"
+    key = f"{kind}:{_client_ip(request)}"
+    if cache.get(key, 0) >= REGISTRATION_PER_IP_LIMIT:
+        raise Throttled(wait=_window_retry_after(key, REGISTRATION_WINDOW_SECONDS))
+    _bump_window(key, REGISTRATION_WINDOW_SECONDS)
+
+
 def current_window(*, lock=False):
     """The challenge year's registration window, made the first time it's needed."""
     window, _ = RegistrationWindow.objects.get_or_create(year=current_cohort())
@@ -451,6 +528,28 @@ def registration_end(window):
     """When this year's registration ends: its closing date, or with none set,
     the end of its year (when the next year's registration begins)."""
     return window.closes_at or datetime(window.year + 1, 1, 1, tzinfo=dt_timezone.utc)
+
+
+def codes_held_until(window):
+    """Until when a code held for a student group lasts: until the challenge
+    starts (Management > Challenge Start), or until registration ends if
+    that's later or no start is set. 4 months at least (``hold_new``)."""
+    from apps.management.models import ChallengeStart
+
+    ends = registration_end(window)
+    starts_at = ChallengeStart.objects.filter(year=window.year).values_list("starts_at", flat=True).first()
+    return max(starts_at, ends) if starts_at else ends
+
+
+def move_held_codes(window) -> None:
+    """Codes held for student groups move with the dates they last until, once
+    either's changed: 4 months from being held at least."""
+    GroupCodeReservation.objects.filter(expires_at__gt=timezone.now()).update(
+        expires_at=Greatest(
+            Value(codes_held_until(window), output_field=DateTimeField()),
+            ExpressionWrapper(F("created_at") + GroupCodeReservation.HOLD, output_field=DateTimeField()),
+        ),
+    )
 
 
 def registers_after_close(user) -> bool:
@@ -536,6 +635,7 @@ def save_student(student, supervisor, now, *, registered_by, lookups=None):
     lookups = lookups or SubmissionLookups()
     country, state = lookups.place(student)
     pronouns = student["pronounsOther"] if student["pronouns"] == "Other" else student["pronouns"]
+    gender = gender_of(student)
     # A student back for a later year gets their account back, with this
     # form's details (apps.users.returning); anyone else gets a new one.
     user = returning_student(student["email"])
@@ -543,15 +643,18 @@ def save_student(student, supervisor, now, *, registered_by, lookups=None):
     if returning:
         user.first_name, user.last_name = student["firstName"], student["lastName"]
         user.country, user.state = country, state
-        # The form no longer asks for pronouns: theirs stay unless some are sent.
+        # Pronouns are optional: theirs stay unless some are sent. Their own
+        # answer on gender stays over one someone else gives.
         user.pronouns = pronouns or user.pronouns
+        own = registered_by == StudentProfile.RegisteredBy.SELF
+        user.gender = (gender or user.gender) if own else (user.gender or gender)
         user.activate(save=False)
         user.save()
     else:
         # Active as soon as they're registered: a student is never Pending.
         user = User.objects.create_user(
             email=student["email"], first_name=student["firstName"], last_name=student["lastName"],
-            country=country, state=state, pronouns=pronouns,
+            country=country, state=state, pronouns=pronouns, gender=gender,
             account_status=User.AccountStatus.ACTIVE, is_active=True, activated_at=now,
         )
     RoleAssignmentHistory.objects.create(
@@ -693,6 +796,72 @@ def joinable_group(code, joining):
     return group
 
 
+def interests_of_groups(groups) -> dict[int, list[str]]:
+    """Each group's Area(s) of Interest, by its id: its shared ones (a
+    supervisor's group), else those of the student who made it, who chose
+    them for every member."""
+    ids = [group.pk for group in groups]
+    found = {pk: [] for pk in ids}
+    for pk, name in GroupInterest.objects.filter(group_id__in=ids).order_by("pk").values_list(
+        "group_id", "interest__interest_desc",
+    ):
+        found[pk].append(name)
+    first = {}
+    for pk, user_id in GroupMembership.objects.filter(
+        group_id__in=[pk for pk in ids if not found[pk]], left_at__isnull=True,
+        membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
+    ).order_by("pk").values_list("group_id", "user_id"):
+        first.setdefault(pk, user_id)
+    theirs = {}
+    for user_id, name in UserInterest.objects.filter(user_id__in=first.values()).order_by("pk").values_list(
+        "user_id", "interest__interest_desc",
+    ):
+        theirs.setdefault(user_id, []).append(name)
+    return {pk: names or list(theirs.get(first.get(pk), [])) for pk, names in found.items()}
+
+
+def group_interests(group) -> list[str]:
+    """A group's Area(s) of Interest, for a student put in it."""
+    return interests_of_groups([group])[group.pk]
+
+
+def supervisors_groups(email):
+    """The groups the supervisor with this email has, as My Groups lists them."""
+    from .supervisor_group_views import _owned_groups
+
+    profile = SupervisorProfile.objects.select_related("user").filter(user__email__iexact=email).first()
+    return _owned_groups(profile.user) if profile else Groups.objects.none()
+
+
+def assignable_group(group_id, supervisor_email):
+    """The supervisor's group to put a student in as they're registered,
+    locked, if it has room for them."""
+    if not supervisors_groups(supervisor_email).filter(pk=group_id).exists():
+        raise serializers.ValidationError({"group.groupId": ["Choose one of the supervisor's groups."]})
+    group = Groups.objects.select_for_update().get(pk=group_id)
+    if student_count(group) >= GROUP_MAX_STUDENTS:
+        raise serializers.ValidationError({
+            "group.groupId": [f"{group.group_name} already has {GROUP_MAX_STUDENTS} students. Choose another group."],
+        })
+    return group
+
+
+def assign_to_group(user, group, actor) -> None:
+    """Put a student just registered in ``group``, as My Groups does. Not
+    recorded as the registration's own group, which is one it made (My Groups'
+    Waiting Area goes by that)."""
+    GroupMembership.objects.create(
+        group=group, user=user, membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
+    )
+    if group.formed_by == Groups.FormedBy.MEMBERS:
+        place_when_formed(group)
+    sync_supervisor_memberships_for_student(user.pk)
+    log_audit_event(
+        actor=actor, entity_type="group", entity_id=group.pk, action="registration_assign",
+        after_state={"group_name": group.group_name, "student_ids": [user.pk]},
+    )
+
+
 def student_count(group):
     return GroupMembership.objects.filter(
         group=group, left_at__isnull=True, membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
@@ -761,6 +930,16 @@ def save_group(users, payload, actor, *, joining=None):
 
 
 def register(request):
+    """Save a registration and answer with its receipt; or, for someone
+    registering themselves who hasn't confirmed their email address, save
+    nothing and email them a code (``registration_code``)."""
+    try:
+        return _register(request)
+    except EmailCodeNeeded as needed:
+        return send_code(request, needed)
+
+
+def _register(request):
     raw = request.data
     if request.content_type.startswith("multipart/"):
         if len(raw.getlist("request")) != 1 or set(raw) - {"request"} - set(request.FILES):
@@ -865,12 +1044,7 @@ def register(request):
     previous = check_previous(key, digest)
     if previous:
         return Response(receipt(previous))
-    from .views import _client_ip, REGISTRATION_PER_IP_LIMIT, REGISTRATION_WINDOW_SECONDS
-    rate_key = f"registration_ip:{_client_ip(request)}"
-    attempts = cache.get(rate_key, 0)
-    if attempts >= REGISTRATION_PER_IP_LIMIT:
-        raise Throttled(wait=REGISTRATION_WINDOW_SECONDS)
-    cache.set(rate_key, attempts + 1, REGISTRATION_WINDOW_SECONDS)
+    limit_submissions(request)
     created_files = []
     try:
         with transaction.atomic():
@@ -885,6 +1059,9 @@ def register(request):
             # Closed by its dates: but for a late link, or a supervisor let
             # register their students after it closes.
             after_close = journey in SUPERVISOR_JOURNEYS and registers_after_close(request.user)
+            # A student registering themselves confirms their email address.
+            confirming = not legacy and journey not in SUPERVISOR_JOURNEYS
+            after_close = after_close or (confirming and closed_while_confirming(students[0]["email"], window, now))
             if not window.is_open(now) and invitation is None and not after_close:
                 raise serializers.ValidationError({"detail": "Registration is closed. Contact an administrator for a late link."})
             # A student joining a group by its code: checked before anything's saved.
@@ -892,6 +1069,18 @@ def register(request):
             joining = joinable_group(join_code, len(students)) if join_code else None
             if joining:
                 supervisor = group_supervisor(joining)
+                # The group's interests are every member's.
+                students[0]["interests"] = group_interests(joining) or students[0]["interests"]
+            # Register one student, into one of their supervisor's groups.
+            assign_id = payload.get("group", {}).get("groupId") if journey == JOURNEY_ONE_STUDENT else None
+            assigning = assignable_group(assign_id, supervisor["email"]) if assign_id else None
+            if assigning:
+                students[0]["interests"] = group_interests(assigning) or students[0]["interests"]
+            # A spreadsheet's groups: their areas are every member's.
+            sheet_groups = payload.get("groups") or []
+            for item in sheet_groups:
+                for place in item["students"]:
+                    students[place]["interests"] = list(item["interests"])
             errors, warnings, provenance = {}, [], []
             # Every address's email check on file, in one query for the submission:
             # the students', their guardians', and the supervisor a student named.
@@ -946,6 +1135,8 @@ def register(request):
                 raise serializers.ValidationError(errors)
             if warnings:
                 raise RegistrationWarnings(warnings)
+            if confirming:
+                confirm_email(request, students[0]["email"], students[0]["firstName"], now)
             from .views import _registered_by
             if legacy:
                 provenance[0] = _registered_by(raw["body"].get("RegisteredBy"))
@@ -965,6 +1156,16 @@ def register(request):
             group = (
                 save_group(users, payload, actor_user, joining=joining) if journey in GROUP_JOURNEYS else None
             )
+            if assigning:
+                assign_to_group(users[0], assigning, actor_user)
+            # Each as Register a student group makes one.
+            groups_by_place = {}
+            for item in sheet_groups:
+                made = save_group(
+                    [users[place] for place in item["students"]],
+                    {"source": payload["source"], "group": {"interests": item["interests"]}}, actor_user,
+                )
+                groups_by_place.update(dict.fromkeys(item["students"], made))
             submission = RegistrationSubmission.objects.create(
                 idempotency_key=key, request_digest=digest, window=window, student=users[0],
                 student_count=len(users), journey=journey, group=group,
@@ -974,7 +1175,8 @@ def register(request):
             )
             RegistrationStudent.objects.bulk_create([
                 RegistrationStudent(
-                    submission=submission, student=user, position=index, **participant_details(item),
+                    submission=submission, student=user, position=index, group=groups_by_place.get(index),
+                    **participant_details(item),
                 ) for index, (user, item) in enumerate(zip(users, students))
             ])
             if invitation:
@@ -1033,6 +1235,29 @@ def register(request):
     return Response(response, status=200 if legacy else 201)
 
 
+def own_photo(request, person: dict, part: str):
+    """The photo of a mentor or supervisor registering themselves (``person``,
+    their form), checked as a student's is: one file, sent as ``part``, and the
+    image itself, as its metadata says. None when there's none."""
+    if set(request.FILES) - {part} or len(request.FILES.getlist(part)) > 1:
+        raise serializers.ValidationError({"detail": f"Attach at most one photo, as {part}."})
+    photo = request.FILES.get(part)
+    if photo is None:
+        if person["profilePhoto"] is not None:
+            raise serializers.ValidationError({
+                f"{part}.profilePhoto": ["Attach the actual image file, not only its metadata."],
+            })
+        return None
+    try:
+        validate_profile_image(photo)
+    except serializers.ValidationError as exc:
+        detail = exc.detail.get("image", exc.detail) if isinstance(exc.detail, dict) else exc.detail
+        raise serializers.ValidationError({
+            f"{part}.profilePhoto": detail if isinstance(detail, list) else [detail],
+        })
+    return photo
+
+
 def require_policies(validated: dict) -> None:
     """A registration needs the BIOTech Futures policies agreed to."""
     if not validated.get("policiesAgreed"):
@@ -1078,14 +1303,48 @@ class RegistrationGroupCodeView(APIView):
 
     def post(self, request):
         try:
-            # Held until registration ends, so the code shared stays the group's.
-            held = GroupCodeReservation.hold_new(until=registration_end(current_window()))
+            # Held until the challenge starts, so the code shared stays the group's.
+            held = GroupCodeReservation.hold_new(until=codes_held_until(current_window()))
         except GroupCodeUnavailable as exc:
             raise RegistrationConflict(str(exc)) from exc
         return Response(
             {"code": held.code, "token": held.token, "expires_at": held.expires_at.isoformat()},
             status=201,
         )
+
+
+class RegistrationGroupsView(APIView):
+    """GET: a supervisor's groups, to put a student in as they're registered
+    (Register one student): ``[{id, name, students, full, interests}]``, in
+    their order on My Groups. An admin gives the supervisor they chose
+    (``?supervisor=<email>``), and gets none without one."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    authentication_classes = [SessionAuthentication]
+
+    def get(self, request):
+        email = authenticated_supervisor(request)["email"]
+        chosen = (request.query_params.get("supervisor") or "").strip()
+        if chosen and (is_admin(request.user) or request.user.is_staff or request.user.is_superuser):
+            email = chosen
+        groups = list(supervisors_groups(email).order_by("group_name", "id")) if email else []
+        order = SupervisorProfile.objects.filter(user__email__iexact=email).values_list("group_order", flat=True).first()
+        place = {group_id: index for index, group_id in enumerate(order or [])}
+        groups.sort(key=lambda group: place.get(group.pk, len(place)))
+        counts = {}
+        for group_id in GroupMembership.objects.filter(
+            group__in=groups, left_at__isnull=True,
+            membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
+        ).values_list("group_id", flat=True):
+            counts[group_id] = counts.get(group_id, 0) + 1
+        interests = interests_of_groups(groups)
+        return Response([
+            {
+                "id": group.pk, "name": group.group_name, "students": counts.get(group.pk, 0),
+                "full": counts.get(group.pk, 0) >= GROUP_MAX_STUDENTS, "interests": interests[group.pk],
+            }
+            for group in groups
+        ])
 
 
 class GroupJoinThrottle(AnonRateThrottle):
@@ -1216,16 +1475,7 @@ class RegistrationManagementView(APIView):
                 serializer = WindowInput(window, data=request.data, partial=True, context={"request": request})
                 serializer.is_valid(raise_exception=True)
                 serializer.save(updated_by=request.user, updated_at=timezone.now())
-                # Codes held for student groups last until registration ends,
-                # so they move with its end: 4 months from being held at least.
-                GroupCodeReservation.objects.filter(expires_at__gt=timezone.now()).update(
-                    expires_at=Greatest(
-                        Value(registration_end(serializer.instance), output_field=DateTimeField()),
-                        ExpressionWrapper(
-                            F("created_at") + GroupCodeReservation.HOLD, output_field=DateTimeField(),
-                        ),
-                    ),
-                )
+                move_held_codes(serializer.instance)
                 return Response({"window": serializer.data})
             if action == "invite":
                 try:

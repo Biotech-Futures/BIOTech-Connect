@@ -4,7 +4,7 @@ their first password and signs them in. A student someone else registers is
 emailed a link with one instead, and gives their guardian there if we don't
 have them."""
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -13,10 +13,12 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.management.models import ChallengeYear
 from apps.resources.models import RoleAssignmentHistory, Roles
 from apps.services.system_email import render_system_email
+from apps.submissions.models import Deadline
 from apps.users.models import RegistrationSubmission, StudentProfile, User
-from apps.users.registration_password import EMAIL_MAX_AGE_SECONDS, MAX_AGE_SECONDS, needs_policies
+from apps.users.registration_password import MAX_AGE_SECONDS, needs_policies
 from tests.apps.users.test_registration_latelink import RegistrationSetup
 from tests.apps.users.test_registration_mentor import mentor_body
 from tests.apps.users.test_registration_multi_student import MultiStudentSetup, batch, student
@@ -151,8 +153,8 @@ class RegistrationPasswordTests(RegistrationSetup, TestCase):
 
 class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
     """A student someone else registers (a teammate, their supervisor or an
-    admin) is emailed a link to set their password, for 14 days, and gives
-    their guardian there if we don't have them."""
+    admin) is emailed a link to set their password, until submissions close,
+    and gives their guardian there if we don't have them."""
 
     GUARDIAN = {"first_name": "Pat", "last_name": "Example", "email": "Pat@Guardians.example.test"}
 
@@ -174,8 +176,11 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
     def check(self, token):
         return self.client.get(PASSWORD, {"token": token})
 
+    # Asked with it, as no one answers for a student they register (apps.users.gender).
+    GENDER = {"gender": "Prefer not to answer"}
+
     def set_password(self, token, guardian=None, *, agreed=True):
-        body = {"token": token, "password": "a-good-password"}
+        body = {"token": token, "password": "a-good-password", **self.GENDER}
         if guardian is not None:
             body["guardian"] = guardian
         if agreed:
@@ -209,7 +214,7 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
         self.assertFalse(student.has_usable_password())
 
         response = client.post(
-            "/api/v1/set-password/", {"password": "a-good-password", "policiesAgreed": True}, format="json",
+            "/api/v1/set-password/", {"password": "a-good-password", "policiesAgreed": True, **self.GENDER}, format="json",
         )
         self.assertEqual(response.status_code, 200, response.data)
         student.refresh_from_db()
@@ -290,29 +295,63 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
         self.assertFalse(self.check(token).data["needsGuardian"])
         self.assertEqual(self.set_password(token).status_code, 200)
 
-    def test_the_link_works_for_14_days(self):
+    def works_after(self, token, days) -> bool:
+        """Whether a link sent now still opens in ``days``, as its token's
+        age is counted."""
+        with patch("django.core.signing.time.time", return_value=time.time() + days * 24 * 60 * 60):
+            return self.check(token).status_code == 200
+
+    def deadline(self, days):
+        """Submissions close in ``days``, counted from time.time() as the
+        link's age is: the moved-clock runs move timezone.now() but not it."""
+        Deadline.objects.all().delete()
+        closes_at = datetime.fromtimestamp(time.time(), tz=dt_timezone.utc) + timedelta(days=days)
+        # In the year in progress, however late in it this runs.
+        ChallengeYear.objects.update_or_create(year=timezone.localtime(closes_at).year)
+        return Deadline.objects.create(closes_at=closes_at, is_active=True)
+
+    def test_the_link_works_until_submissions_close(self):
         token = self.token(self.teammate_link())
-        sent_at = time.time()
-        with patch("django.core.signing.time.time", return_value=sent_at + EMAIL_MAX_AGE_SECONDS - 60):
-            self.assertEqual(self.check(token).status_code, 200)
-        with patch("django.core.signing.time.time", return_value=sent_at + EMAIL_MAX_AGE_SECONDS + 60):
+        deadline = self.deadline(100)
+        self.assertTrue(self.works_after(token, 99))
+        self.assertFalse(self.works_after(token, 101))
+        # The deadline moved: links already sent move with it.
+        deadline.closes_at += timedelta(days=30)
+        deadline.save()
+        self.assertTrue(self.works_after(token, 129))
+        self.assertFalse(self.works_after(token, 131))
+
+        with patch("django.core.signing.time.time", return_value=time.time() + 131 * 24 * 60 * 60):
             expired = self.check(token)
             self.assertEqual(self.set_password(token, self.GUARDIAN).status_code, 400)
-        self.assertEqual(expired.status_code, 400)
         self.assertEqual(
             expired.data["error"], "This link to set your password has expired. Sign in with your email to set one.",
         )
 
-    def test_the_email_has_the_button_only_with_a_link(self):
+    def test_the_link_works_two_weeks_at_least(self):
+        token = self.token(self.teammate_link())
+        self.deadline(3)
+        self.assertTrue(self.works_after(token, 13))
+        self.assertFalse(self.works_after(token, 15))
+
+    def test_with_no_deadline_for_the_year_yet_only_a_year_stops_it(self):
+        token = self.token(self.teammate_link())
+        self.assertTrue(self.works_after(token, 364))
+        self.assertFalse(self.works_after(token, 366))
+        # Last year's, before this year's is set, isn't this year's.
+        deadline = self.deadline(-1)
+        ChallengeYear.objects.update_or_create(year=timezone.localtime(deadline.closes_at).year + 1)
+        self.assertTrue(self.works_after(token, 364))
+
+    def test_each_email_to_someone_registered_by_others_has_the_button(self):
         link = "https://portal.test/#/register/password?token=abc"
         context = {"First_Name": "Ben", "YEAR": "2026", "SUPERVISOR_NAME": "Sam Lee"}
-        for key in ("registration_group", "registration_by_supervisor", "registration_by_admin"):
+        for key in ("registration_by_teammate", "registration_by_supervisor", "registration_by_admin"):
             with self.subTest(key):
                 html = render_system_email(key, {**context, "SET_PASSWORD_URL": link}).html
                 self.assertIn(f'href="{link}"', html)
                 self.assertIn("Set your password", html)
-                self.assertIn("The link works for 14 days.", html)
-                self.assertNotIn("Set your password", render_system_email(key, context).html)
+                self.assertNotIn("The link works", html)
 
     def test_system_emails_test_sends_carry_a_link_that_sets_no_ones_password(self):
         from apps.admin.services.system_email_recipients import recipient_context
@@ -320,7 +359,7 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
         body = batch("student_team")
         self.links(body)
         teammate = User.objects.get(email=body["payload"]["students"][1]["email"])
-        for key in ("registration_group", "registration_by_supervisor", "registration_by_admin"):
+        for key in ("registration_by_teammate", "registration_by_supervisor", "registration_by_admin"):
             with self.subTest(key):
                 link = recipient_context(key, str(teammate.pk))["SET_PASSWORD_URL"]
                 self.assertEqual(self.token(link), "sample")

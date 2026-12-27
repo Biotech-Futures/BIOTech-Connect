@@ -90,6 +90,16 @@
                 />
               </template>
 
+              <template v-else-if="row.field === 'gender' && row.operator !== 'contains'">
+                <AppSelect
+                  :id="`cond-val-${index}`"
+                  v-model="row.value"
+                  class="form-input form-select app-input app-input--wide"
+                  :options="GENDER_FILTER_OPTIONS"
+                  placeholder="Select gender..."
+                />
+              </template>
+
               <template v-else>
                 <input
                   :id="`cond-val-${index}`"
@@ -138,6 +148,7 @@ import {
   type AdminUserState,
   type ViewCondition,
 } from '@/utils/adminAPI'
+import { GENDER_OTHER, GENDER_SELECT_OPTIONS } from '@/utils/gender'
 
 const props = defineProps<{
   modelValue: ViewCondition[]
@@ -154,8 +165,12 @@ const FIELD_OPTIONS: AppSelectOption[] = [
   { value: 'yearLevel', label: 'Year Level' },
   { value: 'interests', label: 'Interests' },
   { value: 'role', label: 'Role' },
+  { value: 'gender', label: 'Gender' },
   { value: 'group', label: 'Group' },
 ]
+
+// The listed answers: someone's own term is found with "contains".
+const GENDER_FILTER_OPTIONS: AppSelectOption[] = GENDER_SELECT_OPTIONS.filter(({ value }) => value !== GENDER_OTHER)
 
 const OPERATOR_OPTIONS: AppSelectOption[] = [
   { value: 'equals', label: 'equals' },

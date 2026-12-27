@@ -496,7 +496,10 @@ const messages = LOGIN_MESSAGES
 /*
   Auth flow state.
 */
-const email = ref('')
+// Carried from the registration page's "Sign in instead" (EmailBoxError), in
+// the history entry's state rather than the address.
+const carriedEmail = window.history.state?.email
+const email = ref(typeof carriedEmail === 'string' ? carriedEmail : '')
 const password = ref('')
 const showPassword = ref(false)
 const loginMode = ref('code')

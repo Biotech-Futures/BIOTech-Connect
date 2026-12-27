@@ -4,8 +4,9 @@ saved, never for one that's rolled back, and each in the background so
 registering doesn't wait on the mail server.
 
 So far: a student registering on their own, including with a late link
-(``registration_student``); each student registering as a team, or joining a
-group by its code (``registration_group``); a supervisor registering
+(``registration_student``); a student registering a group, or joining one by
+its code (``registration_group``), and each teammate they add to it
+(``registration_by_teammate``); a supervisor registering
 students, to each student (``registration_by_supervisor``) and once to the
 supervisor for each registration (``registration_supervisor``); an admin
 registering students, to each student, naming the supervisor the admin chose
@@ -23,6 +24,9 @@ from apps.submissions.services import current_cohort
 
 STUDENT_KEY = "registration_student"
 GROUP_KEY = "registration_group"
+TEAMMATE_KEY = "registration_by_teammate"
+# The same, to a student who already has a password (back for a later year).
+RETURNING = "_returning"
 SUPERVISOR_KEY = "registration_supervisor"
 SUPERVISED_KEY = "registration_by_supervisor"
 ADMIN_KEY = "registration_by_admin"
@@ -79,36 +83,35 @@ def send_registration_emails(journey: str, users, *, supervisor=None, admin_for=
     for the supervisor of that name. ``group``: the group they made or
     joined, whose code a student group's email carries.
 
-    A student someone else registered (a team's students after the one who
-    sent the form, and every student a supervisor or an admin registers) is
-    sent, while they have no password, a link to set one (SET_PASSWORD_URL)."""
+    A student someone else registered (a teammate, and every student a
+    supervisor or an admin registers) is sent a link to set their password
+    (SET_PASSWORD_URL); one who already has one is sent that email's
+    ``_returning`` one, to sign in with it (SIGN_IN_URL). Each template is the
+    same for everyone it goes to, so an admin's saved version is too."""
     from .registration_password import emailed_password_url
 
-    if journey == "student_team":
-        by_others = users[1:]
-    elif supervisor is not None or admin_for is not None:
-        by_others = users
-    else:
-        by_others = []
-    links = {user.pk: emailed_password_url(user) for user in by_others if not user.has_usable_password()}
-
-    def with_link(user, context: dict) -> dict:
-        return {**context, "SET_PASSWORD_URL": links[user.pk]} if user.pk in links else context
+    def send_registered(key: str, user, context: dict) -> None:
+        if user.has_usable_password():
+            key, link = key + RETURNING, {"SIGN_IN_URL": f"{settings.FRONTEND_BASE_URL}/#/login"}
+        else:
+            link = {"SET_PASSWORD_URL": emailed_password_url(user)}
+        send_system_email(key, user.email, {**context, **link}, background=True)
 
     key = STUDENT_EMAILS.get(journey)
     if key:
-        for user in users:
-            context = registration_context(user)
-            if key == GROUP_KEY and group is not None and group.code:
-                context["GROUP_CODE"] = group.code
-            send_system_email(key, user.email, with_link(user, context), background=True)
+        # Whoever sent the form, then a group's other members.
+        first, *teammates = users
+        context = registration_context(first)
+        code = {"GROUP_CODE": group.code or ""} if key == GROUP_KEY and group is not None else {}
+        send_system_email(key, first.email, {**context, **code}, background=True)
+        added_by = first.get_full_name() or first.email
+        for user in teammates:
+            send_registered(TEAMMATE_KEY, user, {**registration_context(user), **code, "TEAMMATE_NAME": added_by})
     if supervisor is not None:
         # Each student they registered, then the supervisor.
         for user in users:
-            context = with_link(user, supervised_context(user, supervisor))
-            send_system_email(SUPERVISED_KEY, user.email, context, background=True)
+            send_registered(SUPERVISED_KEY, user, supervised_context(user, supervisor))
         send_system_email(SUPERVISOR_KEY, supervisor.email, supervisor_context(supervisor), background=True)
     if admin_for is not None:
         for user in users:
-            context = with_link(user, {**registration_context(user), "SUPERVISOR_NAME": admin_for})
-            send_system_email(ADMIN_KEY, user.email, context, background=True)
+            send_registered(ADMIN_KEY, user, {**registration_context(user), "SUPERVISOR_NAME": admin_for})

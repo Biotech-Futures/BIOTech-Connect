@@ -115,7 +115,7 @@ class ReturningSupervisorTests(RegistrationSetup, TestCase):
         self.assertEqual(User.objects.filter(email__iexact="teacher@example.com").count(), 1)
 
     def test_their_pronouns_stay_when_the_form_sends_none(self):
-        # The registration page no longer asks for pronouns.
+        # They're optional on the registration page.
         self.old.pronouns = "she/her"
         self.old.save(update_fields=["pronouns"])
 

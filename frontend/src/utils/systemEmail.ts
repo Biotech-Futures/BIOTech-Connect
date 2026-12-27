@@ -163,6 +163,16 @@ export type SystemEmailLogEntry = z.infer<typeof systemEmailLogSchema>[number]
 // Sending Emails: the red count on its button.
 export const systemEmailUnseenSchema = z.object({ unseen: z.number() })
 
+/** QuickEmailVerification's place in Failed Sending Emails, among the emails' keys. */
+export const EMAIL_CHECKS_KEY = 'quick_email_verification'
+
+/** The email checks that failed, newest first; none run with no key set. */
+export const failedEmailChecksSchema = z.object({
+  configured: z.boolean(),
+  failures: z.array(z.object({ at: z.string(), reason: z.string(), key: z.string() }))
+})
+export type FailedEmailChecks = z.infer<typeof failedEmailChecksSchema>
+
 // Whether bounced emails can be checked through Hostinger's Mail API: no key
 // ("unset"), a key Hostinger refused ("rejected"), or a check that couldn't
 // get through ("failed"), each at `at`; "" when it can.

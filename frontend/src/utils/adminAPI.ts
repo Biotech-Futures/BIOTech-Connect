@@ -17,6 +17,7 @@ import type { MentorImportRow } from './adminMentorCsv'
 import {
   systemEmailLogSchema,
   systemEmailUnseenSchema,
+  failedEmailChecksSchema,
   systemEmailMailApiSchema,
   type SystemEmailMailApi,
   systemEmailAlwaysOnSchema,
@@ -30,6 +31,7 @@ import {
 } from './systemEmail'
 import type {
   SystemEmailLogEntry,
+  FailedEmailChecks,
   SystemEmailPreview,
   SystemEmailPreviewPayload,
   SystemEmailTestSendPayload,
@@ -232,6 +234,8 @@ export interface AdminUser {
   lastName: string | null
   /** As given registering, or since changed: blank when unsaid. */
   pronouns?: string
+  /** Asked to report on who takes part, and only shown to admins: blank until given. */
+  gender?: string
   /** Where their profile photo loads from, or null without one. */
   profileImageUrl?: string | null
   /** When they agreed to the BIOTech Futures policies, registering; null
@@ -2178,6 +2182,9 @@ export const updateSystemEmailSettings = (enabled: boolean): Promise<SystemEmail
 
 export const fetchSystemEmailLog = (): Promise<SystemEmailLogEntry[]> =>
   adminGet<AdminEnvelope<unknown>>('/email-log/').then((env) => systemEmailLogSchema.parse(env.data))
+
+export const fetchFailedEmailChecks = (): Promise<FailedEmailChecks> =>
+  adminGet<AdminEnvelope<unknown>>('/email-log/email-checks/').then((env) => failedEmailChecksSchema.parse(env.data))
 
 export const fetchSystemEmailUnseenFailures = (): Promise<number> =>
   adminGet<AdminEnvelope<unknown>>('/email-log/unseen/').then((env) => systemEmailUnseenSchema.parse(env.data).unseen)

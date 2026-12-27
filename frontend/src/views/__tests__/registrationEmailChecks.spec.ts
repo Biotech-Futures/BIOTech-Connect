@@ -26,8 +26,12 @@ interface CheckRequest {
   fields: Array<{ field: string; email?: string; school?: string }>
 }
 let checks: CheckRequest[] = []
+// What Submit answers.
+const STOP = { error: 'Stop here.', code: 'invalid', request_id: 'x' }
+let refusal: unknown = STOP
 
 beforeEach(() => {
+  refusal = STOP
   sessionStorage.clear()
   resetCsrfToken()
   answers = {}
@@ -42,8 +46,8 @@ beforeEach(() => {
       const field = body.fields[0]!
       return json({ results: { [field.field]: answers[field.email || field.school || ''] ?? { ok: true } } })
     }
-    if (path.includes('/registration/') && init?.method === 'POST') {
-      return json({ error: 'Stop here.', code: 'invalid', request_id: 'x' }, 400)
+    if (/\/registration(\/|$)/.test(path) && init?.method === 'POST') {
+      return json(refusal, 400)
     }
     return json({})
   }))
@@ -185,5 +189,75 @@ describe('a supervisor registering themselves', () => {
       journey: 'supervisor',
       fields: [{ field: 'supervisor.email', kind: 'supervisor_self', email: 'sam@example.test' }],
     })
+  })
+})
+
+describe('an address that already has an account', () => {
+  const MESSAGE = 'An account with this email already exists.'
+  const taken = (signIn: boolean) => ({
+    ok: false, severity: 'hard', code: 'email_taken', message: MESSAGE, ...(signIn ? { sign_in: true } : {}),
+  })
+  const errorOf = (wrapper: VueWrapper, selector: string) =>
+    wrapper.get(selector).element.closest('.registration-field')!.querySelector('.registration-field__error')
+  const forms: Array<[string, string[], string]> = [
+    ['a student on their own', ['Student', "I don't have a group"], '#studentIndividual-student-email'],
+    ['a student with a group', ['Student', 'I have a group'], '#studentTeam-creator-email'],
+    ['a mentor', ['Mentor'], '#mentor-email'],
+    ['a supervisor', ['Supervisor'], '#supervisor-email'],
+  ]
+
+  it.each(forms)('offers %s to sign in instead, after the message', async (_who, buttons, selector) => {
+    answers['mine@example.test'] = taken(true)
+    const wrapper = mountPage()
+    for (const button of buttons) await clickButton(wrapper, button)
+
+    await leave(wrapper, selector, 'mine@example.test')
+
+    const error = errorOf(wrapper, selector)!
+    expect(error.textContent!.replace(/\s+/g, ' ').trim()).toBe(`${MESSAGE} Sign in instead`)
+    expect(error.querySelector('a')).not.toBeNull()
+
+    // Another address: neither.
+    await leave(wrapper, selector, 'other@example.test')
+    expect(errorOf(wrapper, selector)).toBeNull()
+  })
+
+  it.each(forms)('only shows %s the message when it is another kind of account', async (_who, buttons, selector) => {
+    answers['theirs@example.test'] = taken(false)
+    const wrapper = mountPage()
+    for (const button of buttons) await clickButton(wrapper, button)
+
+    await leave(wrapper, selector, 'theirs@example.test')
+
+    const error = errorOf(wrapper, selector)!
+    expect(error.textContent!.trim()).toBe(MESSAGE)
+    expect(error.querySelector('a')).toBeNull()
+  })
+
+  it('offers it too when only Submit finds the account', async () => {
+    const wrapper = mountPage()
+    await clickButton(wrapper, 'Supervisor')
+    // Fine when it's left: the account is made after.
+    await leave(wrapper, '#supervisor-email', 'mine@example.test')
+    const setup = wrapper.vm as unknown as {
+      currentStep: number
+      policiesAgreed: boolean
+      forms: { supervisor: Record<string, string> }
+    }
+    Object.assign(setup.forms.supervisor, {
+      firstName: 'Sam', lastName: 'Teacher', school: 'Example High', relationship: 'teacher',
+      country: 'Australia', state: 'NSW', gender: 'Man or male',
+    })
+    setup.currentStep = 2
+    setup.policiesAgreed = true
+    await flushPromises()
+    answers['mine@example.test'] = taken(true)
+    refusal = { error: MESSAGE, code: 'invalid', request_id: 'x', fields: { 'supervisor.email': [MESSAGE] } }
+
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => expect(errorOf(wrapper, '#supervisor-email')?.querySelector('a')).not.toBeNull())
+
+    expect(step(wrapper)).toBe(0)
+    expect(errorOf(wrapper, '#supervisor-email')!.textContent).toContain(MESSAGE)
   })
 })

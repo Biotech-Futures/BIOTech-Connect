@@ -142,8 +142,10 @@ def forget_missed(key: str, addresses) -> None:
 
 def unseen_failures() -> int:
     """How many people sends couldn't reach since an admin last looked at
-    Failed Sending Emails (every one listed, if nobody has yet)."""
+    Failed Sending Emails (every one listed, if nobody has yet), and email
+    checks QuickEmailVerification didn't answer."""
     from apps.management.models import EmailSendRun
+    from apps.users.email_verification import failed_requests
 
     seen = SystemEmailSettings.get().failures_seen_at
     count = 0
@@ -159,7 +161,10 @@ def unseen_failures() -> int:
     bounces = EmailBounce.objects.all()
     if seen is not None:
         bounces = bounces.filter(detected_at__gt=seen)
-    return count + bounces.count()
+    checks = failed_requests()
+    if seen is not None:
+        checks = checks.filter(requested_at__gt=seen)
+    return count + bounces.count() + checks.count()
 
 
 def _bounced(entry) -> bool:

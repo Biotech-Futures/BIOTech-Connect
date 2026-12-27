@@ -26,15 +26,15 @@ export async function sheetAsCsv(file: File): Promise<string> {
   return ((await response.json()) as { csv: string }).csv
 }
 
-/** The template as an .xlsx: ``header``, then ``example`` with ``note``
- *  beside it. */
-export async function templateSheet(header: string[], example: string[], note: string): Promise<Blob> {
+/** The template as an .xlsx: ``header``, then ``examples``, each with
+ *  ``note`` beside it. */
+export async function templateSheet(header: string[], examples: string[][], note: string): Promise<Blob> {
   await ensureCsrfCookie(API_BASE_URL)
   const response = await fetch(`${API_BASE_URL}/api/v1/registration/sheet/template/`, {
     method: 'POST',
     credentials: 'include',
     headers: buildSessionHeaders({ includeCSRF: true }),
-    body: JSON.stringify({ header, example, note }),
+    body: JSON.stringify({ header, examples, note }),
   })
   if (!response.ok) throw await apiErrorFromResponse(response)
   return response.blob()

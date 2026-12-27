@@ -38,7 +38,7 @@ export interface EmailBox {
 
 type Result =
   | { ok: true }
-  | { ok: false; severity: 'hard'; code: string; message: string }
+  | { ok: false; severity: 'hard'; code: string; message: string; sign_in?: boolean }
   | {
       ok: false
       severity: 'soft'
@@ -50,6 +50,9 @@ export interface EmailBoxState {
   email: string
   status: 'checking' | 'ok' | 'hard' | 'soft'
   message: string
+  /** Its address already has an account of the same kind (a student's on a
+   *  student's form, and so on), to sign in to instead (EmailBoxError). */
+  signIn?: boolean
 }
 
 /** The gateway's check (RegistrationGateway.checkEmailField): the results by
@@ -87,7 +90,9 @@ export function useEmailFieldChecks(options: {
     } else if (result.ok) {
       boxes[box.field] = { email, status: 'ok', message: '' }
     } else if (result.severity === 'hard') {
-      boxes[box.field] = { email, status: 'hard', message: result.message }
+      boxes[box.field] = {
+        email, status: 'hard', message: result.message, ...(result.sign_in ? { signIn: true } : {}),
+      }
     } else {
       boxes[box.field] = { email, status: 'soft', message: result.warnings[0]!.message }
     }
@@ -108,6 +113,12 @@ export function useEmailFieldChecks(options: {
     const job = run(box).finally(() => pending.delete(job))
     pending.add(job)
     return job
+  }
+
+  /** Checked again though nothing in it changed: once Submit refused it. */
+  const recheck = (box: EmailBox) => {
+    delete asked[box.field]
+    return check(box)
   }
 
   /** A box's state, while it's about the address there now. */
@@ -135,5 +146,5 @@ export function useEmailFieldChecks(options: {
     Object.keys(asked).forEach((key) => delete asked[key])
   }
 
-  return { boxes, check, stateOf, hardProblems, checking, settled, reset }
+  return { boxes, check, recheck, stateOf, hardProblems, checking, settled, reset }
 }

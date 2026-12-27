@@ -1,21 +1,46 @@
 <template>
-  <!-- A file's row, edited on Register one student's own form: its fields,
-       dropdowns, Areas of Interest and optional guardian contact. -->
-  <RegistrationStudentEditor
-    v-model:student="student"
-    :prefix="prefix"
-    section="full"
-    :errors="studentErrors"
-    allow-guardian-defer
-    :email-state="emailState"
-    @box-left="emit('box-left', $event)"
-  />
+  <!-- A file's row: its group, then the student as on Register one student's own
+       form. In a group, the group's areas are asked for, not theirs. -->
+  <div class="csv-row-form">
+    <RegistrationTextField
+      :id="`${prefix}-group`"
+      :model-value="row.values.group"
+      label="Group"
+      optional
+      hint="Students with the same Group are registered as one group, of 2 to 5. Leave it blank for a student on their own."
+      :error="errors.group"
+      @update:model-value="setGroup"
+    />
+    <RegistrationInterestSelector
+      v-if="row.values.group.trim()"
+      :id="`${prefix}-groupInterests`"
+      :model-value="groupAreas"
+      label="Group's Area(s) of Interest"
+      :description="`Changing these changes them for everyone in ${row.values.group.trim()}.`"
+      :error="errors.group_interests"
+      @update:model-value="setGroupAreas"
+    />
+    <RegistrationStudentEditor
+      v-model:student="student"
+      :prefix="prefix"
+      section="full"
+      :show-interests="!row.values.group.trim()"
+      ask-gender
+      :errors="studentErrors"
+      allow-guardian-defer
+      :email-state="emailState"
+      @box-left="emit('box-left', $event)"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+import RegistrationInterestSelector from './RegistrationInterestSelector.vue'
 import RegistrationStudentEditor from './RegistrationStudentEditor.vue'
+import RegistrationTextField from './RegistrationTextField.vue'
+import { GENDER_OTHER, genderFromText } from '@/utils/gender'
 import {
   createStudent,
   interestOption,
@@ -45,6 +70,8 @@ const emit = defineEmits<{
 
 // Each column's field on the student form.
 const FIELDS: Record<CsvHeader, string> = {
+  group: 'group',
+  group_interests: 'groupInterests',
   first_name: 'firstName',
   last_name: 'lastName',
   email: 'email',
@@ -52,6 +79,7 @@ const FIELDS: Record<CsvHeader, string> = {
   year_level: 'yearLevel',
   country: 'country',
   state: 'state',
+  gender: 'gender',
   interests: 'interests',
   guardian_first_name: 'guardian.firstName',
   guardian_last_name: 'guardian.lastName',
@@ -65,8 +93,11 @@ const prefix = computed(() => `csv-row-${props.row.rowNumber}`)
 // guardian columns is filled in.
 const fromRow = (values: CsvRow['values']): StudentDetails => {
   const student = createStudent({ deferGuardian: true })
+  const { gender, genderOther } = genderFromText(values.gender)
   return {
     ...student,
+    gender,
+    genderOther,
     firstName: values.first_name,
     lastName: values.last_name,
     email: values.email,
@@ -96,6 +127,24 @@ const fromRow = (values: CsvRow['values']): StudentDetails => {
 // One student per row: the page keys this editor by the row's number.
 const student = ref<StudentDetails>(fromRow(props.row.values))
 
+// Its group, straight to the row: the page keeps the group's rows in step.
+const groupAreas = computed(() =>
+  parseRegistrationInterests(props.row.values.group_interests).map((interest) => interestOption(interest) ?? interest),
+)
+const setGroup = (group: string) =>
+  emit('update:values', {
+    ...props.row.values,
+    group,
+    // Out of a group, its areas aren't theirs, and their own are back.
+    group_interests: group.trim() ? props.row.values.group_interests : '',
+    interests: group.trim() ? '' : student.value.interests.join(', '),
+  })
+const setGroupAreas = (areas: string[]) =>
+  emit('update:values', {
+    ...props.row.values,
+    group_interests: areas.filter((area) => interestOption(area)).join(', '),
+  })
+
 // An interest chosen or cleared: any the file had that aren't options go.
 watch(
   () => [...student.value.interests],
@@ -121,6 +170,8 @@ watch(
       year_level: edited.yearLevel,
       country: edited.country,
       state: edited.state,
+      // Their own term, or the choice to type one while it's still empty.
+      gender: edited.gender === GENDER_OTHER ? edited.genderOther.trim() || GENDER_OTHER : edited.gender,
       interests: edited.interests.join(', '),
       guardian_first_name: guardian.firstName,
       guardian_last_name: guardian.lastName,
@@ -139,3 +190,10 @@ const studentErrors = computed(() =>
   ),
 )
 </script>
+
+<style scoped>
+.csv-row-form {
+  display: grid;
+  gap: 26px;
+}
+</style>

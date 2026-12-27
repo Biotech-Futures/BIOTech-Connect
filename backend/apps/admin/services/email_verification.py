@@ -12,7 +12,7 @@ creates it.
 from django.conf import settings
 from django.utils import timezone
 
-from apps.users.email_verification import retry_at
+from apps.users.email_verification import failed_requests, retry_at
 from apps.users.models import EmailVerificationCredits
 
 
@@ -71,5 +71,42 @@ def get_credit_balance() -> dict:
             # 0: no daily limit.
             "dailyCap": int(getattr(settings, "QEV_DAILY_LOOKUP_CAP", 0)),
             "sandbox": bool(getattr(settings, "QEV_USE_SANDBOX", False)),
+        },
+    }
+
+
+# Why QuickEmailVerification didn't answer, as the log says it.
+_REASONS = {
+    "out_of_credit": "Out of credits",
+    "request_timeout": "QuickEmailVerification didn't answer in time",
+    "connection_error": "QuickEmailVerification couldn't be reached",
+    "http_401": "The key was refused",
+    "http_403": "The key was refused",
+    "http_429": "Too many requests at once",
+}
+FAILED_CHECKS_SHOWN = 200
+
+
+def _reason(outcome: str) -> str:
+    if outcome in _REASONS:
+        return _REASONS[outcome]
+    code = outcome.removeprefix("http_") if outcome.startswith("http_") else ""
+    return f"QuickEmailVerification had a problem{f' (error {code})' if code else ''}"
+
+
+def get_failed_checks() -> dict:
+    """The email checks that failed, newest first, for QuickEmailVerification
+    on Failed Sending Emails; and whether any key is set, as none run without.
+    Which address was being checked isn't kept."""
+    configured = any(getattr(settings, name, "") for name in ("QEV_API_KEY", "QEV_PAID_API_KEY"))
+    rows = failed_requests().order_by("-requested_at", "-id")[:FAILED_CHECKS_SHOWN]
+    return {
+        "msg": "Failed email checks retrieved successfully",
+        "data": {
+            "configured": configured,
+            "failures": [
+                {"at": _iso(row.requested_at), "reason": _reason(row.outcome), "key": row.get_key_display()}
+                for row in rows
+            ],
         },
     }
