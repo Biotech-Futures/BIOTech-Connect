@@ -1,7 +1,6 @@
-// The registration page's email boxes, checked as each is left
-// (registration/emailFieldCheck): a hard problem is the box's error and keeps
-// its step from going on; a warning is only shown under it (Submit asks for
-// it to be ticked, just above its button).
+// The registration page's email boxes, checked as each is left and as its step's
+// Continue is pressed (registration/emailFieldCheck): a hard problem is the
+// box's error; a warning is ticked under it. Either keeps its step from going on.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -123,7 +122,7 @@ describe('a student registering on their own', () => {
     expect(step(wrapper)).toBe(1)
   })
 
-  it('shows a warning under the box, with nothing to tick there', async () => {
+  it('needs a warning ticked under the box, or the address changed, to go on', async () => {
     const path = 'students.0.overrides.ConfirmEmailInvalidOverride'
     answers['jo@unsure.test'] = {
       ok: false, severity: 'soft',
@@ -135,17 +134,59 @@ describe('a student registering on their own', () => {
     const wrapper = await start()
 
     await leave(wrapper, '#studentIndividual-student-email', 'jo@unsure.test')
-    const note = wrapper.get('.email-check-note--warning')
-    expect(note.text()).toContain("couldn't be verified")
-    expect(note.find('input').exists()).toBe(false)
-    // A warning doesn't hold the step up.
+    const note = wrapper.get('.email-check-note__tick')
+    expect(note.text()).toBe("This email address couldn't be verified.")
+    // Across the whole row, as its box.
+    expect(wrapper.get('.email-check-note__ticks').classes()).toContain('student-editor__note')
+    await continueStep(wrapper)
+    expect(step(wrapper)).toBe(0)
+    expect(note.text()).toContain("Tick this box if it's correct, or change the email.")
+    expect(note.get('input').attributes('aria-invalid')).toBe('true')
+
+    await note.get('input').setValue(true)
+    await continueStep(wrapper)
+    expect(step(wrapper)).toBe(1)
+    // Back: still ticked. Another address: asked nothing.
+    Object.assign(wrapper.vm as unknown as { currentStep: number }, { currentStep: 0 })
+    await flushPromises()
+    expect((wrapper.get('.email-check-note__tick input').element as HTMLInputElement).checked).toBe(true)
+    await leave(wrapper, '#studentIndividual-student-email', 'jo.lee@example.test')
+    expect(wrapper.find('.email-check-note__tick').exists()).toBe(false)
+  })
+
+  it("checks a box Continue is pressed on without leaving it, and asks again when their name changes", async () => {
+    const typo = (override: string, message: string) => ({
+      code: 'x', message, field: 'students.0.email', override_field: `students.0.overrides.${override}`,
+    })
+    // Both of its warnings at once.
+    answers['jo.le@example.test'] = {
+      ok: false, severity: 'soft',
+      warnings: [typo('ConfirmEmailInvalidOverride', 'Not sure of it.'), typo('ConfirmNameEmailOverride', 'It may have a typo.')],
+    }
+    const wrapper = await start()
+    await wrapper.get('#studentIndividual-student-email').setValue('jo.le@example.test')
+    await continueStep(wrapper)
+    expect(step(wrapper)).toBe(0)
+    const ticks = () => wrapper.findAll('.email-check-note__tick input')
+    expect(ticks()).toHaveLength(2)
+    await ticks()[0]!.setValue(true)
+    await continueStep(wrapper)
+    expect(step(wrapper)).toBe(0)
+    await ticks()[1]!.setValue(true)
+
+    // What was ticked was about the old name.
+    await wrapper.get('#studentIndividual-student-firstName').setValue('Joe')
+    await continueStep(wrapper)
+    expect(step(wrapper)).toBe(0)
+    expect(ticks().map((tick) => (tick.element as HTMLInputElement).checked)).toEqual([false, false])
+    for (const tick of ticks()) await tick.setValue(true)
     await continueStep(wrapper)
     expect(step(wrapper)).toBe(1)
   })
 })
 
 describe("a student's School", () => {
-  it('warns about a university as the box leaves, with nothing to tick there', async () => {
+  it('warns about a university as the box leaves, to tick there', async () => {
     const message = 'This looks like a university, not a school. Please confirm if this is correct.'
     answers['University of Sydney'] = {
       ok: false, severity: 'soft',
@@ -171,9 +212,11 @@ describe("a student's School", () => {
         student: 0,
       }],
     })
-    const note = wrapper.get('.email-check-note--warning')
-    expect(note.text()).toContain(message)
-    expect(note.find('input').exists()).toBe(false)
+    const note = wrapper.get('.email-check-note__tick')
+    expect(note.text()).toBe(message)
+    await continueStep(wrapper)
+    expect(step(wrapper)).toBe(1)
+    expect(note.text()).toContain("Tick this box if it's correct, or change the school.")
     expect(note.text()).not.toContain('Yes, this school is correct')
   })
 })

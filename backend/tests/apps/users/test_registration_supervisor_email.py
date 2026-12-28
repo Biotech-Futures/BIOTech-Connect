@@ -170,13 +170,17 @@ class SupervisorFieldTests(FieldCheckSetup, QevTestCase):
         answer("samteachr@example.test", "unknown")
         item = self.item("samteachr@example.test", firstName="Sam", lastName="Teacher")
 
-        self.assertEqual(self.result(item, journey="supervisor"), warned(
+        mailbox = warned(
             "email_invalid", UNKNOWN, "supervisor.email", "supervisor.overrides.ConfirmEmailInvalidOverride",
-        ))
-        item["overrides"] = {"ConfirmEmailInvalidOverride": True}
-        self.assertEqual(self.result(item), warned(
+        )
+        typo = warned(
             "name_email_mismatch", TYPO, "supervisor.email", "supervisor.overrides.ConfirmNameEmailOverride",
-        ))
+        )
+        self.assertEqual(
+            self.result(item, journey="supervisor"), {**mailbox, "warnings": mailbox["warnings"] + typo["warnings"]},
+        )
+        item["overrides"] = {"ConfirmEmailInvalidOverride": True}
+        self.assertEqual(self.result(item), typo)
         item["overrides"]["ConfirmNameEmailOverride"] = True
         self.assertEqual(self.result(item), ok())
 

@@ -926,7 +926,9 @@ def save_group(users, payload, actor, *, joining=None):
 def register(request):
     """Save a registration and answer with its receipt; or, for someone
     registering themselves who hasn't confirmed their email address, save
-    nothing and email them a code (``registration_code``)."""
+    nothing and email them a code (``registration_code``). With ``?check=1``, a
+    spreadsheet's students are only checked, and nothing's saved: refused as
+    saving them would be, or ``{"ok": true}``."""
     try:
         return _register(request)
     except EmailCodeNeeded as needed:
@@ -949,6 +951,9 @@ def _register(request):
         raise serializers.ValidationError({"detail": "Provide only the legacy body wrapper."})
     if not legacy:
         SessionAuthentication().enforce_csrf(request)
+    checking = request.query_params.get("check") == "1"
+    if checking and raw.get("journey") != "supervisor_csv":
+        raise serializers.ValidationError({"detail": "Only a spreadsheet is checked before it's submitted."})
     # A mentor registers on a path of their own (apps.users.mentor_registration).
     if not legacy and raw.get("journey") == "mentor":
         from .mentor_registration import register_mentor
@@ -1129,6 +1134,8 @@ def _register(request):
                 raise serializers.ValidationError(errors)
             if warnings:
                 raise RegistrationWarnings(warnings)
+            if checking:
+                return Response({"ok": True})
             if confirming:
                 confirm_email(request, students[0]["email"], students[0]["firstName"], now)
             from .views import _registered_by

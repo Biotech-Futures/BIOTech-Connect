@@ -185,7 +185,7 @@ describe('checking email addresses before submitting', () => {
     wrapper.unmount()
   })
 
-  it('labels a guardian’s address that doesn’t exist, and checks again before resubmitting', async () => {
+  it('asks about a guardian’s address under its box, and checks again before resubmitting', async () => {
     const checkEmails = vi.fn<NonNullable<RegistrationGateway['checkEmails']>>(async () => 'checked')
     const send = vi
       .fn<RegistrationGateway['submit']>()
@@ -206,16 +206,16 @@ describe('checking email addresses before submitting', () => {
     await prepareStudent(wrapper)
 
     await submit(wrapper)
-    await vi.waitFor(() => expect(wrapper.find('.registration-warnings').exists()).toBe(true))
-    expect(wrapper.get('.registration-warnings').text()).toContain('Guardian email:')
-    expect(wrapper.get('.registration-warnings').text()).toContain("doesn't appear to exist")
+    await vi.waitFor(() => expect(wrapper.find('.email-check-note__tick').exists()).toBe(true))
+    expect(wrapper.get('.email-check-note__tick').text()).toContain("doesn't appear to exist")
 
-    // The user corrects the address (or confirms it), then submits again.
+    // They correct the address, go on to Review and submit again.
     const setup = wrapper.vm as unknown as PageSetup
     setup.forms.studentIndividual.student.guardian.email = 'taylor.morgan@example.com'
     await wrapper.vm.$nextTick()
-    if (wrapper.find('.registration-warnings input').exists())
-      await wrapper.get('.registration-warnings input').setValue(true)
+    expect(wrapper.find('.email-check-note__tick').exists()).toBe(false)
+    setup.currentStep = 3
+    await wrapper.vm.$nextTick()
     await submit(wrapper)
 
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))

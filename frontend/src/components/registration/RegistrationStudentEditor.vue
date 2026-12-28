@@ -35,7 +35,7 @@
           />
         </template>
       </RegistrationTextField>
-      <!-- Checked as it's left: a warning, under it (Submit asks for it to be ticked). -->
+      <!-- Checked as it's left: a warning to tick, under it. -->
       <EmailCheckNote
         class="student-editor__note"
         :state="emailState?.(`${prefix}.email`, student.email)"
@@ -44,7 +44,7 @@
 
     <template v-if="showProfile">
       <div class="student-editor__grid">
-        <!-- Checked as it's left too: a university gets a warning. -->
+        <!-- Checked as it's left too: a university gets a warning to tick. -->
         <div class="student-editor__cell">
           <RegistrationTextField
             :id="fieldId('school')"
@@ -315,6 +315,7 @@ const fieldError = (field: string) => props.errors[`${props.prefix}.${field}`]
 
 /* A box's check, the whole row under it. */
 .student-editor__note {
+  --email-check-gap: -10px;
   grid-column: 1 / -1;
 }
 

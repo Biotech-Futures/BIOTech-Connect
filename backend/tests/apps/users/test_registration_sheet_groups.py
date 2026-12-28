@@ -1,8 +1,11 @@
 """Upload student details making groups: the rows with the same Group."""
+import uuid
+
 from django.test import TestCase
 
 from apps.groups.models import GroupInterest, GroupMembership
 from apps.users.models import RegistrationStudent, RegistrationSubmission, User, UserInterest
+from tests.apps.users.test_registration_latelink import INTAKE
 from tests.apps.users.test_registration_multi_student import MultiStudentSetup, batch
 
 GROUPS = "/api/v1/users/supervised-groups/"
@@ -70,6 +73,31 @@ class SheetGroupTests(MultiStudentSetup, TestCase):
                 response = self.upload(groups)
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.data["fields"][field], [message])
+        self.assertFalse(User.objects.filter(email__startswith="learner").exists())
+
+    def test_checked_without_saving(self):
+        def check(body, client=None):
+            return (client or self.supervisor_client).post(
+                f"{INTAKE}?check=1", body, format="json", HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
+            )
+
+        body = batch("supervisor_csv", 3)
+        body["payload"]["students"][1]["school"] = "University of Sydney"
+        # Refused as saving them would be, until its warning's confirmed.
+        warned = check(body)
+        self.assertEqual(warned.status_code, 400)
+        self.assertEqual(
+            [warning["override_field"] for warning in warned.data["warnings"]],
+            ["students.1.overrides.ConfirmSchoolOverride"],
+        )
+        body["payload"]["students"][1]["overrides"] = {"ConfirmSchoolOverride": True}
+        self.assertEqual((check(body).status_code, check(body).data), (200, {"ok": True}))
+        self.assertFalse(User.objects.filter(email__startswith="learner").exists())
+        self.assertFalse(RegistrationSubmission.objects.exists())
+        # Only a spreadsheet: nothing else is saved by mistake either.
+        for journey in ("student_individual", "supervisor_group"):
+            client = self.client if journey == "student_individual" else None
+            self.assertEqual(check(batch(journey), client).status_code, 400)
         self.assertFalse(User.objects.filter(email__startswith="learner").exists())
 
     def test_only_a_spreadsheet_makes_several(self):

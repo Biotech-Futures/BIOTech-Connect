@@ -78,21 +78,50 @@ describe('an email box checked as it is left', () => {
     expect(checks.stateOf('studentIndividual.student.email', 'jo@example.test')?.status).toBe('ok')
   })
 
-  it('shows a warning, with nothing to confirm here, and checks a new address again', async () => {
+  it('keeps a warning to tick, and checks a new address again', async () => {
     serve(soft("This email address couldn't be verified.", 'students.0.overrides.ConfirmEmailInvalidOverride'), {
       ok: true,
     })
     const checks = setup()
 
     await checks.check(student('jo@example.test'))
-    expect(checks.stateOf('studentIndividual.student.email', 'jo@example.test')).toEqual({
+    const state = checks.stateOf('studentIndividual.student.email', 'jo@example.test')!
+    expect(state).toMatchObject({
       email: 'jo@example.test', status: 'soft', message: "This email address couldn't be verified.",
+      warnings: [{
+        override: 'ConfirmEmailInvalidOverride', message: "This email address couldn't be verified.", confirmed: false,
+      }],
     })
+    expect([checks.unticked(student('jo@example.test')), checks.confirmations(student('jo@example.test'))]).toEqual([true, []])
+    state.confirm!('ConfirmEmailInvalidOverride', true)
+    expect([checks.unticked(student('jo@example.test')), checks.confirmations(student('jo@example.test'))]).toEqual([
+      false, ['ConfirmEmailInvalidOverride'],
+    ])
+    // Not about another address in the box.
+    expect(checks.confirmations(student('jo.lee@example.test'))).toEqual([])
 
     await checks.check(student('jo.lee@example.test'))
     expect(sent).toHaveLength(2)
     expect(sent[1]!.fields[0]).not.toHaveProperty('overrides')
     expect(checks.stateOf('studentIndividual.student.email', 'jo.lee@example.test')?.status).toBe('ok')
+  })
+
+  it('keeps a tick for the same person in another place, but not once Submit asks again', async () => {
+    serve(soft('Not sure of it.', 'students.0.overrides.ConfirmEmailInvalidOverride'))
+    const checks = setup()
+    const member = (place: number): EmailBox => ({
+      ...student('jo@example.test'), field: `studentTeam.teammates.${place}.email`, student: place + 1,
+    })
+    await checks.check(member(1))
+    checks.stateOf(member(1).field, 'jo@example.test')!.confirm!('ConfirmEmailInvalidOverride', true)
+    await checks.check(member(0))
+    expect(checks.confirmations(member(0))).toEqual(['ConfirmEmailInvalidOverride'])
+
+    checks.refused(member(0), [{ override: 'ConfirmNameEmailOverride', message: 'It may have a typo.' }])
+    expect(checks.confirmations(member(0))).toEqual(['ConfirmEmailInvalidOverride'])
+    checks.refused(member(0), [{ override: 'ConfirmEmailInvalidOverride', message: 'Not sure of it.' }])
+    expect(checks.confirmations(member(0))).toEqual([])
+    expect(checks.stateOf(member(0).field, 'jo@example.test')!.warnings).toHaveLength(2)
   })
 
   it("sends a School box's school, not an address", async () => {

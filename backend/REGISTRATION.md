@@ -202,6 +202,10 @@ names (on the first student) `ConfirmSupervisorEmailInvalidOverride` and
 `ConfirmSupervisorNameEmailOverride` (an address that looks like a typo of the
 supervisor's name). They never override hard errors. Failures and warnings do not consume links.
 
+A spreadsheet can be checked first without saving anything:
+`POST /api/v1/registration?check=1` with the same request is refused as saving it
+would be, or answers `{"ok": true}`. Only for `supervisor_csv`.
+
 Intake and management lock the current registration-year row before the
 invitation, recheck idempotency after waiting, and save every student, group, receipt
 and consumption in one transaction. A failure on any row or later photo rolls
@@ -589,8 +593,8 @@ the answer has no `jobId` (`disabled`, `closed`, `too_many`); the start request
 fails (any other status, or an unreadable answer); the job becomes `failed`,
 `stalled` or `not_found`; a poll fails or can't be read; the network is down;
 or a secure session can't be set up. After a `disabled` answer the page doesn't
-ask again until it's reloaded. The warning box shows the new warnings like the
-others, labelled "Student email" or "Guardian email".
+ask again until it's reloaded. Any new warning is asked for where the page's
+others are: under its box, or in a spreadsheet's list on Preview.
 
 ### Turning it on
 
@@ -632,7 +636,7 @@ QuickEmailVerification's free sandbox, which answers by the test address used
 ### Each email box, as it's left
 
 Separately from the check above, the page checks each email box as focus
-leaves it (`POST /api/v1/registration/email-check/field/`,
+leaves it, and any not checked yet as its step's Continue is pressed (`POST /api/v1/registration/email-check/field/`,
 `apps/users/email_field_check.py`), with Submit's own checks: format, the
 template's placeholder, an address already used, a guardian or supervisor the
 same as the student, the mailbox (looked up once and kept, so Submit doesn't
@@ -648,18 +652,25 @@ is a warning, confirmed with `ConfirmSchoolOverride`. An address already used
 comes with `sign_in: true` when the account is the same kind as the person
 registering (a student's for `student`, a mentor's for `mentor`, a supervisor's
 for `supervisor_self`) and is active. For someone registering themselves, the
-page then adds a "Sign in instead" link after the message, which opens the
+page then adds "Sign in instead" after the message, whose "Sign in" opens the
 sign-in page with the address filled in. On the page
 (`frontend/src/registration/emailFieldCheck.ts`, through the gateway's
 `checkEmailField`):
 
 - **A hard problem** is the box's error, and its step doesn't go on until the
   address is corrected.
-- **A warning** is shown under the box with a "Yes, this address is correct"
-  tick. The tick is kept while the address is, and goes to Submit as that
-  warning's override, so it isn't asked again.
+- **A warning** is shown under the box, with a tick to confirm it. Its step
+  doesn't go on until every warning on it is ticked, or what it's about is
+  corrected. A tick is kept while the address (or school) and the name with it
+  are, and goes to Submit as that warning's override, so Review has none to tick.
 - **A check that can't be done** (no network, or past the limit) says
-  nothing. Submit still checks.
+  nothing. Submit still checks: its warnings go back to their own boxes, on
+  their steps, to tick there.
+
+A spreadsheet's rows are checked together, as Submit would check them, when
+Preview's Continue is pressed (`?check=1`). Their warnings are listed there, each
+to tick, or all the email ones at once. The ticks are kept by the file's row, so
+leaving one out doesn't move them.
 
 It's limited to `registration_email_field_check` (30 a minute) per person,
 in `REST_FRAMEWORK`'s throttle rates, as each new address can cost a lookup.
