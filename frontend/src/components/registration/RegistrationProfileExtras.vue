@@ -3,7 +3,7 @@
        themselves: a student, a mentor or a supervisor; and for anyone
        someone else registered, with their first password. -->
   <div class="profile-extras">
-    <div class="profile-extras__grid">
+    <div v-if="askPronouns" class="profile-extras__grid">
       <RegistrationTextField
         :id="fieldId('pronouns')"
         v-model="pronouns"
@@ -81,8 +81,10 @@ const props = withDefaults(
     prefix: string
     errors: Record<string, string>
     previewUrl?: string
+    /** Not when they're on file already: only a photo then. */
+    askPronouns?: boolean
   }>(),
-  { previewUrl: '' },
+  { previewUrl: '', askPronouns: true },
 )
 
 const emit = defineEmits<{

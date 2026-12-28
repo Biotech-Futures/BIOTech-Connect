@@ -9,6 +9,11 @@ export const PRONOUN_SELECT_OPTIONS = PRONOUN_OPTIONS.map((pronoun) => ({
   value: pronoun,
   label: pronoun === 'Other' ? 'I use a different term (please specify)' : pronoun,
 }))
+/** The same, where someone gives another person's. */
+export const THEIR_PRONOUN_SELECT_OPTIONS = PRONOUN_OPTIONS.map((pronoun) => ({
+  value: pronoun,
+  label: pronoun === 'Other' ? 'They use a different term (please specify)' : pronoun,
+}))
 export const PRONOUN_PLACEHOLDER = 'Not set'
 
 /** The choice is null once cleared with the ×. */

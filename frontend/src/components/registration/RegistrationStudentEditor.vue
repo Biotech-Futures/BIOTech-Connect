@@ -110,6 +110,29 @@
           :required="markRequired && isAustralia(student.country)"
           :optional="!isAustralia(student.country)"
         />
+        <!-- For who registers them to give, if they know: left blank, the
+             student is asked when they set their password. -->
+        <template v-if="askPronouns">
+          <RegistrationTextField
+            :id="fieldId('pronouns')"
+            v-model="student.pronouns"
+            label="Pronouns"
+            :options="THEIR_PRONOUN_SELECT_OPTIONS"
+            placeholder="Select pronouns"
+            :error="fieldError('pronouns')"
+            optional
+            clearable
+          />
+          <RegistrationTextField
+            v-if="student.pronouns === 'Other'"
+            :id="fieldId('pronounsOther')"
+            v-model="student.pronounsOther"
+            label="Their pronouns"
+            :max-length="100"
+            :error="fieldError('pronounsOther')"
+            required
+          />
+        </template>
       </div>
 
       <RegistrationInterestSelector
@@ -121,7 +144,7 @@
         :error="fieldError('interests')"
       />
 
-      <!-- Theirs to answer: not asked for a student someone else registers. -->
+      <!-- Theirs to give: not asked for a student someone else registers. -->
       <RegistrationProfileExtras
         v-if="registrant"
         v-model:pronouns="student.pronouns"
@@ -196,6 +219,7 @@ import {
 } from '@/registration/registration'
 import type { EmailBoxState, StudentBoxField } from '@/registration/emailFieldCheck'
 import { useCountryOptions, useStateOptions } from '@/registration/useLocationOptions'
+import { THEIR_PRONOUN_SELECT_OPTIONS } from '@/utils/pronouns'
 
 const props = withDefaults(
   defineProps<{
@@ -217,6 +241,8 @@ const props = withDefaults(
     ownEmail?: boolean
     /** Their profile step asks for their pronouns and photo too. */
     registrant?: boolean
+    /** Asks who registers them for their pronouns, under their country and state. */
+    askPronouns?: boolean
     previewUrl?: string
   }>(),
   {
@@ -227,6 +253,7 @@ const props = withDefaults(
     emailState: undefined,
     ownEmail: false,
     registrant: false,
+    askPronouns: false,
     previewUrl: '',
   },
 )

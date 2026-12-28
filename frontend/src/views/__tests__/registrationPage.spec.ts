@@ -574,6 +574,35 @@ describe('canonical registration intake', () => {
     expect(forms.supervisorIndividual.student.interests).toEqual(['Water & Energy Tech'])
   })
 
+  it("asks a supervisor for each student's pronouns under their country and state, if they know them", async () => {
+    for (const [title, step, prefix] of [
+      ['Register one student', 0, 'supervisorIndividual-student'],
+      ['Register a student group', 1, 'supervisorGroup-students-1'],
+    ] as const) {
+      const wrapper = mountPage('supervisor')
+      await clickButton(wrapper, title)
+      const setup = wrapper.vm as unknown as {
+        currentStep: number
+        validateCurrentStep: () => boolean
+        errors: Record<string, string>
+      }
+      setup.currentStep = step
+      await wrapper.vm.$nextTick()
+      const html = wrapper.html()
+      expect(html.indexOf(`${prefix}-state`)).toBeLessThan(html.indexOf(`${prefix}-pronouns`))
+      expect(html.indexOf(`${prefix}-pronouns`)).toBeLessThan(html.lastIndexOf('Add guardian contact'))
+      expect(wrapper.get(`#${prefix}-pronouns-label`).text()).toBe('Pronouns (Optional)')
+      // Left blank it's fine; half given it isn't.
+      const field = `${prefix.replace(/-/g, '.')}.pronounsOther`
+      setup.validateCurrentStep()
+      expect(Object.keys(setup.errors).filter((key) => key.includes('pronouns'))).toEqual([])
+      await pickAppSelect(wrapper, `#${prefix}-pronouns`, 'They use a different term (please specify)')
+      setup.validateCurrentStep()
+      expect(setup.errors[field]).toBe('Enter their pronouns.')
+      wrapper.unmount()
+    }
+  })
+
   it('asks a student for all of their supervisor: each part is required', async () => {
     const wrapper = mountPage()
     await clickButton(wrapper, 'Student')
@@ -1261,6 +1290,44 @@ describe('canonical registration intake', () => {
     expect(wrapper.get('#studentTeam-creator-firstName').element).toHaveProperty('value', 'Jordan')
   })
 
+  it("needs a new group's interests, but not one being joined, and leaves pronouns off Review", async () => {
+    const wrapper = mountPage()
+    await clickButton(wrapper, 'Student')
+    await clickButton(wrapper, 'Register as a group')
+    const setup = wrapper.vm as unknown as {
+      currentStep: number
+      errors: Record<string, string>
+      validateCurrentStep: () => boolean
+      forms: { studentTeam: { joinCode: string; creator: { interests: string[]; pronouns: string } } }
+    }
+    setup.currentStep = 2
+    await wrapper.vm.$nextTick()
+    const heading = wrapper.findAll('.section-divider h3').find((title) => title.text().startsWith("Group's Area(s)"))!
+    expect(heading.find('.required-mark').exists()).toBe(true)
+    const field = 'studentTeam.creator.interests'
+    setup.validateCurrentStep()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('#studentTeam-creator-interests-error').text()).toBe('Choose at least one group interest.')
+    await wrapper.get('input[name="studentTeam-creator-interests"][value="Water & Energy Tech"]').setValue(true)
+    setup.validateCurrentStep()
+    expect(setup.errors).not.toHaveProperty([field])
+
+    setup.forms.studentTeam.creator.interests = []
+    setup.forms.studentTeam.joinCode = '123456'
+    setup.validateCurrentStep()
+    expect(setup.errors).not.toHaveProperty([field])
+
+    setup.forms.studentTeam.creator.pronouns = 'They/them'
+    for (const code of ['123456', '']) {
+      setup.forms.studentTeam.joinCode = code
+      setup.currentStep = 3
+      await wrapper.vm.$nextTick()
+      expect(wrapper.findAll('.review-section h3').map((title) => title.text())).not.toContain('About you')
+      expect(wrapper.text()).not.toContain('They/them')
+    }
+    wrapper.unmount()
+  })
+
   it("registers a supervisor as a mentor's registration goes: contact, school, review", async () => {
     const wrapper = mountPage()
     // No invitation to ask Support for any more.
@@ -1332,7 +1399,8 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).toContain('Example High')
     expect(wrapper.text()).toContain('Teacher or parent')
     expect(wrapper.text()).toContain('Parent')
-    expect(wrapper.text()).toContain('xe/xem')
+    // Not their pronouns.
+    expect(wrapper.text()).not.toContain('xe/xem')
     expect(wrapper.find('[data-test="policies-agree"]').exists()).toBe(true)
     expect(wrapper.get('.form-footer .primary-action').text()).toBe('Submit registration')
   })

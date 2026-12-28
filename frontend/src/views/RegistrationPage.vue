@@ -539,7 +539,10 @@
                   <!-- Asked once for the group: Member 1's, sent for every
                        member (productionRegistration). -->
                   <div class="section-divider">
-                    <h3>Group's Area(s) of Interest</h3>
+                    <h3>
+                      Group's Area(s) of Interest
+                      <span class="required-mark" aria-hidden="true">*</span>
+                    </h3>
                     <p>These apply to every member of your group.</p>
                   </div>
                   <RegistrationInterestSelector
@@ -645,6 +648,7 @@
                     v-model:student="forms.supervisorIndividual.student"
                     prefix="supervisorIndividual.student"
                     section="full"
+                    ask-pronouns
                     :show-interests="false"
                     :errors="errors"
                     :school-suggestions="supervisedSchoolsBesides(forms.supervisorIndividual.student, [])"
@@ -742,6 +746,7 @@
                     v-model:student="forms.supervisorGroup.students[index]"
                     :prefix="`supervisorGroup.students.${index}`"
                     section="full"
+                    ask-pronouns
                     :show-interests="false"
                     :errors="errors"
                     :school-suggestions="supervisedSchoolsBesides(forms.supervisorGroup.students[index], forms.supervisorGroup.students)"
@@ -2707,10 +2712,6 @@ const reviewSections = computed<ReviewSection[]>(() =>
     : journeyReviewSections.value,
 )
 
-const aboutYouRows = (about: AboutYou) => [
-  { label: 'Pronouns', value: about.pronouns === 'Other' ? about.pronounsOther.trim() : about.pronouns },
-]
-
 const journeyReviewSections = computed<ReviewSection[]>(() => {
   switch (journey.value) {
     case 'student_individual': {
@@ -2729,7 +2730,6 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
             { label: 'Country', value: form.student.country },
             { label: stateLabel(), value: form.student.state },
             { label: 'Interests', value: interestSummary(form.student.interests) },
-            ...aboutYouRows(form.student),
           ],
         },
         {
@@ -2771,7 +2771,6 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
               { label: 'Guardian', value: guardianName(forms.studentTeam.creator.guardian) },
             ],
           },
-          { title: 'About you', items: aboutYouRows(forms.studentTeam.creator) },
         ]
       return [
         {
@@ -2808,7 +2807,6 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
             ),
           ],
         },
-        { title: 'About you', items: aboutYouRows(forms.studentTeam.creator) },
       ]
     case 'supervisor_individual':
       return [
@@ -2851,7 +2849,6 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
             { label: 'Email', value: forms.mentor.email },
             { label: 'Country', value: forms.mentor.country },
             { label: stateLabel(), value: forms.mentor.state },
-            ...aboutYouRows(forms.mentor),
           ],
         },
         {
@@ -2926,7 +2923,6 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
           items: [
             { label: 'Name', value: `${forms.supervisor.firstName} ${forms.supervisor.lastName}` },
             { label: 'Email', value: forms.supervisor.email },
-            ...aboutYouRows(forms.supervisor),
           ],
         },
         {
@@ -3047,6 +3043,8 @@ const validateGuardian = (student: StudentDetails, prefix: string, canDefer = tr
 const validateStudentFull = (student: StudentDetails, prefix: string) => {
   validateStudentIdentity(student, prefix)
   validateStudentProfile(student, prefix)
+  // Their pronouns can be left out, but not half given.
+  if (student.pronouns === 'Other') requireValue(`${prefix}.pronounsOther`, student.pronounsOther, 'Enter their pronouns.')
   validateGuardian(student, prefix)
 }
 
@@ -3093,6 +3091,8 @@ const validateCurrentStep = () => {
       else if (result?.state === 'full') clientErrors['studentTeam.joinCode'] = JOIN_CODE_FULL
     } else if (step === 2) {
       validateSupervisor(forms.studentTeam.supervisor, 'studentTeam.supervisor')
+      if (!forms.studentTeam.creator.interests.length)
+        clientErrors['studentTeam.creator.interests'] = 'Choose at least one group interest.'
       // Up to 5 with them: teammates may also join later by the code.
       if (forms.studentTeam.teammates.length > 4) {
         clientErrors['studentTeam.size'] = 'A group can have up to 5 students, including you.'

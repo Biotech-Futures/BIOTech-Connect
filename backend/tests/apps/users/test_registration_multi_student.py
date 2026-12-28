@@ -129,6 +129,18 @@ class MultiStudentTests(MultiStudentSetup, TestCase):
         teacher = User.objects.get(email="teacher@example.com")
         self.assertEqual((teacher.account_status, teacher.has_usable_password()), (User.AccountStatus.ACTIVE, False))
 
+    def test_a_students_new_group_needs_its_interests(self):
+        body = batch("student_team")
+        body["payload"]["group"]["interests"] = []
+
+        refused = self.post_batch(body)
+
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.data["fields"], {"students.0.interests": ["Choose at least one group interest."]})
+        # As the page sends them: each member's own.
+        body["payload"]["students"][0]["interests"] = ["Biotechnology"]
+        self.assertEqual(self.post_batch(body).status_code, 201)
+
     def test_a_groups_interests_are_saved_for_every_member(self):
         # As the page sends them: the group's, with each of its members.
         for offset, journey in ((0, "student_team"), (10, "supervisor_group")):

@@ -255,6 +255,15 @@ describe('from a registration email', () => {
     expect(router.replace).toHaveBeenCalledWith('/profile')
   })
 
+  it('offers only a photo when their supervisor gave their pronouns', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      json({ needsGuardian: false, guardian: null, needsPolicies: true, needsPronouns: false })))
+    const wrapper = opened()
+    await flushPromises()
+    expect(wrapper.find('#set-password-pronouns').exists()).toBe(false)
+    expect(wrapper.find('#set-password-profilePhoto').exists()).toBe(true)
+  })
+
   it.each([
     ['opens their profile once their photo is saved too', 200],
     ["says when only their photo couldn't be saved", 500],

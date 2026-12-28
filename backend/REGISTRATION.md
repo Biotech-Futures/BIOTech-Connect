@@ -43,7 +43,7 @@ members' personal interests; Register a student group's page asks for them once 
 sends them as the group's and as every student's own. Supervisor registrations
 retain main's detail lock.
 A student group (`student_team`) has no shared interests of its own: its form asks
-for them once, under the supervisor, and sends them as every member's own. A
+for them once (at least one), under the supervisor, and sends them as every member's own. A
 student joining by a code isn't asked: the server gives them the group's
 (`group_interests`: those of the student who made it).
 
@@ -137,14 +137,17 @@ details, pronouns, grouping preference and personal interests are retained per s
 ### Pronouns and a photo
 
 Asked of whoever is registering themselves: a student (a group's creator, not
-its other members), a mentor or a supervisor.
+its other members), a mentor or a supervisor. A supervisor or an admin
+registering students can give each one's pronouns too, or leave them blank
+(the spreadsheet has no column for them).
 
 - **`pronouns`** is needed (`apps/users/pronouns.py`): `She/her`, `He/him`,
   `They/them`, `Prefer not to answer`, or `Other` (the page says "I use a
   different term (please specify)") with `pronounsOther`, which is what's saved
   then. Anyone registered by someone else is asked with their first password
   (`needsPronouns`, and `needs_pronouns` on `/users/me/`), where the page offers a
-  photo too, unless their pronouns are already on file.
+  photo too, unless their pronouns are already on file (then only a photo). A
+  returning student's own stay over ones someone else gives.
 - **`profilePhoto`** is optional: `{name, type, size}` of the attached file.
 
 Upload student details (`supervisor_csv`) can make groups: rows with the same

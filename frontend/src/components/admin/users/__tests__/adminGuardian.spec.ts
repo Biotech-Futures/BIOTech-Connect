@@ -1000,7 +1000,7 @@ describe('admin user detail: a student edited part by part', () => {
 
     await wrapper.find('[data-test="admin-edit-details"]').trigger('click')
     // Their own words come back under Other.
-    expect(appSelectText(wrapper, '[data-test="admin-pronouns-select"]')).toBe('I use a different term (please specify)')
+    expect(appSelectText(wrapper, '[data-test="admin-pronouns-select"]')).toBe('They use a different term (please specify)')
     expect((wrapper.find('[data-test="admin-pronouns-other"]').element as HTMLInputElement).value).toBe('Xe/xem')
 
     await wrapper.find('[data-test="admin-pronouns-other"]').setValue(' ')

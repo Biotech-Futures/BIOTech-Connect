@@ -148,13 +148,14 @@
               <!-- Registered by someone else, who isn't asked for these: their
                    pronouns and photo, as the registration form asks. -->
               <RegistrationProfileExtras
-                v-if="needsPronouns"
+                v-if="needsPronouns || needsPolicies"
                 v-model:pronouns="aboutYou.pronouns"
                 v-model:pronouns-other="aboutYou.pronounsOther"
                 class="about-you"
                 prefix="set-password"
                 :errors="aboutProblems"
                 :preview-url="photoPreview"
+                :ask-pronouns="needsPronouns"
                 @photo-selected="choosePhoto"
                 @remove-photo="removePhoto"
               />
@@ -311,7 +312,8 @@ const policiesError = ref('')
 const POLICIES_NEEDED = 'Agree to the BIOTech Futures policies to continue.'
 
 // Their pronouns, and a photo if they like, likewise: the form doesn't ask for
-// someone else's. The server says who (needs_pronouns).
+// someone else's. The server says whose pronouns aren't on file
+// (needs_pronouns); a supervisor or an admin may have given them.
 const needsPronouns = computed(() =>
   props.registration ? linkNeedsPronouns.value : auth.user?.needs_pronouns === true,
 )

@@ -1,9 +1,10 @@
 """Pronouns: needed from every student, mentor and supervisor.
 
-Someone registering themselves gives them on the registration form. Anyone
-registered by someone else (a teammate, their supervisor, an admin or an
-import) is asked as they set their first password (``needs_pronouns``), unless
-they're already on file. An answer is needed, and it can be not to say.
+Someone registering themselves gives them on the registration form. A
+supervisor or an admin registering a student may give theirs, if they know.
+Anyone registered by someone else (a teammate, their supervisor, an admin or an
+import) whose pronouns aren't on file is asked as they set their first password
+(``needs_pronouns``). An answer is needed then, and it can be not to say.
 
 Sent as ``pronouns`` with ``pronounsOther``, their own words when the choice is
 to type them (``Other``: "I use a different term" on the page, as

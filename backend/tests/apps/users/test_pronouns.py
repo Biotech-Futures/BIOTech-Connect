@@ -5,6 +5,7 @@ from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import parse_qs
 
+from django.db import transaction
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -101,6 +102,31 @@ class RegisteredByTheirSupervisorTests(MultiStudentSetup, TestCase):
         client = APIClient()
         client.force_login(student)
         self.assertTrue(client.get("/api/v1/users/me/").data["needs_pronouns"])
+
+    def register(self, journey, **answer):
+        body = batch(journey)
+        for student in body["payload"]["students"]:
+            student.update(answer)
+        with patch("apps.users.registration_emails.send_system_email"):
+            return self.post_batch(body)
+
+    def test_not_asked_when_their_supervisor_gave_them(self):
+        for journey, answer, saved in (
+            ("supervisor_individual", {"pronouns": "Other", "pronounsOther": "xe/xem"}, ["xe/xem"]),
+            ("supervisor_group", {"pronouns": "She/her"}, ["She/her"] * 2),
+        ):
+            with self.subTest(journey=journey), transaction.atomic():
+                self.assertEqual(self.register(journey, **answer).status_code, 201)
+                students = User.objects.filter(email__startswith="learner")
+                self.assertEqual([student.pronouns for student in students], saved)
+                self.assertFalse(any(needs_pronouns(student) for student in students))
+                transaction.set_rollback(True)
+
+    def test_a_returning_students_own_stay(self):
+        student, _ = _last_years_student("learner0@students.example.test", pronouns="They/them")
+        self.assertEqual(self.register("supervisor_individual", pronouns="She/her").status_code, 201)
+        student.refresh_from_db()
+        self.assertEqual(student.pronouns, "They/them")
 
 
 class FirstPasswordTests(PronounsSetup, TestCase):

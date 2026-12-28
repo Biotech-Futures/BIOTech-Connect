@@ -119,7 +119,8 @@ class StudentInput(StrictInput):
     interests = serializers.ListField(child=serializers.CharField(max_length=255), max_length=100, default=list)
     guardian = GuardianInput(default=dict)
     guardianDeferred = StrictBooleanField(default=False)
-    # Needed from a student registering themselves (apps.users.pronouns).
+    # Needed from a student registering themselves; a supervisor or an admin may
+    # give their student's (apps.users.pronouns).
     pronouns = serializers.CharField(max_length=100, allow_blank=True, default="")
     pronounsOther = serializers.CharField(max_length=100, allow_blank=True, default="")
     profilePhoto = PhotoMetadataInput(allow_null=True, default=None)
@@ -142,6 +143,8 @@ class StudentInput(StrictInput):
                     errors[field] = "This field is required."
         # A student's own interests are optional, a group member's too (apart
         # from the group's shared ones).
+        if self.context.get("interests_needed") and not data["interests"]:
+            errors["interests"] = "Choose at least one group interest."
         optional_guardian = self.context.get("guardian_optional", False)
         if data["guardianDeferred"] and not optional_guardian:
             errors["guardianDeferred"] = "A student registering themselves must provide guardian contact."
@@ -277,9 +280,9 @@ class IntakeInput(StrictInput):
                     "A group can have up to five students." if journey == "student_team"
                     else "A group must contain two to five students."
                 )
-            # Shared interests are optional here: a student group has none
-            # (they're sent as each member's own). Register a student group
-            # asks for them on its page.
+            # Shared interests are optional here: a student group's are sent as
+            # each member's own (its creator's are needed, below). Register a
+            # student group asks for them on its page.
         else:
             if "group" in payload and not (journey == JOURNEY_ONE_STUDENT and payload["group"].get("groupId")):
                 errors["payload.group"] = "This journey does not create a group."
@@ -323,6 +326,11 @@ class IntakeInput(StrictInput):
                 # The one filling in the form, registering themselves.
                 "registrant": (
                     not self.context.get("legacy") and journey not in SUPERVISOR_JOURNEYS and index == 0
+                ),
+                # Making a group: its interests are theirs, unless sent as the group's.
+                "interests_needed": (
+                    not self.context.get("legacy") and journey == "student_team" and index == 0
+                    and not joining and not (payload.get("group") or {}).get("interests")
                 ),
                 "guardian_optional": journey in SUPERVISOR_JOURNEYS or (journey == "student_team" and index > 0),
                 "group": journey in GROUP_JOURNEYS,
@@ -631,8 +639,9 @@ def save_student(student, supervisor, now, *, registered_by, lookups=None):
     if returning:
         user.first_name, user.last_name = student["firstName"], student["lastName"]
         user.country, user.state = country, state
-        # Registered by someone else, who isn't asked for them, theirs stay.
-        user.pronouns = pronouns or user.pronouns
+        # Their own pronouns stay over ones someone else gives.
+        own = registered_by == StudentProfile.RegisteredBy.SELF
+        user.pronouns = (pronouns or user.pronouns) if own else (user.pronouns or pronouns)
         user.activate(save=False)
         user.save()
     else:
