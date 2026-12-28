@@ -1,5 +1,5 @@
 """Pronouns (apps.users.pronouns): needed from anyone registering themselves,
-and asked of everyone else with their first password."""
+and asked of everyone else right after their first password."""
 import uuid
 from datetime import timedelta
 from unittest.mock import patch
@@ -11,7 +11,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.resources.models import RoleAssignmentHistory, Roles
-from apps.users.models import User
+from apps.users.models import StudentProfile, User
 from apps.users.pronouns import needs_pronouns
 from apps.users.registration_password import emailed_password_url
 from tests.apps.users.test_registration_latelink import INTAKE, RegistrationSetup, request_body
@@ -90,18 +90,25 @@ class RegisteringThemselvesTests(PronounsSetup, TestCase):
 
 
 class RegisteredByTheirSupervisorTests(MultiStudentSetup, TestCase):
-    def test_the_student_is_asked_with_their_first_password(self):
+    def test_the_student_is_asked_right_after_their_first_password(self):
         with patch("apps.users.registration_emails.send_system_email"):
             self.assertEqual(self.post_batch(batch("supervisor_individual")).status_code, 201)
         student = User.objects.get(email__startswith="learner")
         self.assertEqual(student.pronouns, "")
         token = parse_qs(emailed_password_url(student).split("?", 1)[1])["token"][0]
-        url = "/api/v1/registration/password/"
-        self.assertTrue(self.client.get(url, {"token": token}).data["needsPronouns"])
-        # Signed in with an emailed code instead: the same.
-        client = APIClient()
-        client.force_login(student)
-        self.assertTrue(client.get("/api/v1/users/me/").data["needs_pronouns"])
+        # Not with it: their password's set, and they're signed in by it.
+        done = self.client.post("/api/v1/registration/password/", {
+            "token": token, "password": "a-good-password", "policiesAgreed": True,
+        }, format="json")
+        self.assertEqual(done.status_code, 200, done.data)
+        self.assertTrue(self.client.get("/api/v1/users/me/").data["needs_pronouns"])
+
+        # Theirs to give, even with their details managed by their supervisor.
+        self.assertTrue(StudentProfile.objects.get(user=student).details_locked)
+        given = self.client.post("/api/v1/users/me/pronouns/", {"pronouns": "They/them"}, format="json")
+        self.assertEqual((given.status_code, given.data["needs_pronouns"]), (200, False))
+        student.refresh_from_db()
+        self.assertEqual(student.pronouns, "They/them")
 
     def register(self, journey, **answer):
         body = batch(journey)
@@ -129,7 +136,7 @@ class RegisteredByTheirSupervisorTests(MultiStudentSetup, TestCase):
         self.assertEqual(student.pronouns, "They/them")
 
 
-class FirstPasswordTests(PronounsSetup, TestCase):
+class AfterTheirFirstPasswordTests(PronounsSetup, TestCase):
     def person(self, role="student", **extra):
         user = User.objects.create_user(
             email=f"{role}@first.example.test", account_status="active", is_active=True, **extra,
@@ -141,38 +148,53 @@ class FirstPasswordTests(PronounsSetup, TestCase):
         client.force_login(user)
         return user, client
 
-    def set(self, client, **answer):
-        return client.post(
-            "/api/v1/set-password/", {"password": "a-good-password", "policiesAgreed": True, **answer}, format="json",
-        )
+    def give(self, client, **answer):
+        return client.post("/api/v1/users/me/pronouns/", answer, format="json")
 
-    def test_asked_with_it_when_not_on_file(self):
+    def test_asked_when_not_on_file(self):
         user, client = self.person()
+        # Their password doesn't wait for them.
+        password = {"password": "a-good-password", "policiesAgreed": True}
+        self.assertEqual(client.post("/api/v1/set-password/", password, format="json").status_code, 200)
+        self.assertTrue(client.get("/api/v1/users/me/").data["needs_pronouns"])
         for answer, field, message in (
             ({}, "pronouns", "Choose your pronouns."),
             ({"pronouns": "Other"}, "pronounsOther", "Enter your pronouns."),
             ({"pronouns": "Other", "pronounsOther": "x" * 101}, "pronounsOther", "Keep this to 100 characters or fewer."),
         ):
             with self.subTest(answer=answer):
-                refused = self.set(client, **answer)
+                refused = self.give(client, **answer)
                 self.assertEqual(refused.status_code, 400)
                 self.assertEqual(refused.data["fields"], {field: [message]})
-        user.refresh_from_db()
-        self.assertFalse(user.has_usable_password())
 
-        self.assertEqual(self.set(client, pronouns="Other", pronounsOther="xe/xem").status_code, 200)
+        self.assertEqual(self.give(client, pronouns="Other", pronounsOther="xe/xem").status_code, 200)
         user.refresh_from_db()
         self.assertEqual(user.pronouns, "xe/xem")
         self.assertFalse(client.get("/api/v1/users/me/").data["needs_pronouns"])
 
-    def test_not_asked_when_on_file(self):
+    def test_not_asked_nor_changed_when_on_file(self):
         user, client = self.person("mentor", pronouns="He/him")
         self.assertFalse(client.get("/api/v1/users/me/").data["needs_pronouns"])
 
-        self.assertEqual(self.set(client).status_code, 200)
+        self.assertEqual(self.give(client, pronouns="They/them").status_code, 200)
 
         user.refresh_from_db()
         self.assertEqual(user.pronouns, "He/him")
+
+    def test_still_asked_once_their_guardian_is_saved(self):
+        user, client = self.person(first_name="Alex", last_name="Lee")
+        StudentProfile.objects.create(
+            user=user, school_name="Example High", year_lvl="10", registered_by=StudentProfile.RegisteredBy.ADMIN,
+        )
+        with patch("apps.users.views.email_new_guardian"):
+            saved = client.put("/api/v1/users/me/guardian/", {
+                "first_name": "Pat", "last_name": "Example", "email": "pat@guardians.example.test",
+            }, format="json")
+        self.assertEqual(saved.status_code, 200, saved.data)
+        self.assertEqual((saved.data["pg_email"], saved.data["needs_pronouns"]), ("pat@guardians.example.test", True))
+
+    def test_only_when_signed_in(self):
+        self.assertIn(self.give(APIClient(), pronouns="They/them").status_code, (401, 403))
 
     def test_never_asked_of_an_admin(self):
         user, _ = self.person("admin")

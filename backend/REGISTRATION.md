@@ -144,9 +144,9 @@ registering students can give each one's pronouns too, or leave them blank
 - **`pronouns`** is needed (`apps/users/pronouns.py`): `She/her`, `He/him`,
   `They/them`, `Prefer not to answer`, or `Other` (the page says "I use a
   different term (please specify)") with `pronounsOther`, which is what's saved
-  then. Anyone registered by someone else is asked with their first password
-  (`needsPronouns`, and `needs_pronouns` on `/users/me/`), where the page offers a
-  photo too, unless their pronouns are already on file (then only a photo). A
+  then. Anyone signed in whose pronouns aren't on file (`needs_pronouns` on
+  `/users/me/`) is asked on a page of their own, right after their first password
+  or signing in, before any other page opens: `POST /api/v1/users/me/pronouns/`. A
   returning student's own stay over ones someone else gives.
 - **`profilePhoto`** is optional: `{name, type, size}` of the attached file.
 
@@ -427,8 +427,7 @@ password** button in their registration email (`registration_by_teammate`,
 apart from a receipt's and lasts until the year's submissions close (Management >
 Submission Deadline), 14 days at least; moving the deadline moves links already
 sent. The page first asks
-`GET /api/v1/registration/password/?token=…` whether the link still works and
-whether the student gives their guardian too (`{needsGuardian, guardian}`).
+`GET /api/v1/registration/password/?token=…` whether the link still works.
 System Emails' previews and test sends carry a sample link that sets no one's
 password. Each of those emails always has the button. A student who already has a
 password (back for a later year) is sent its `_returning` one instead, which says to
@@ -440,13 +439,14 @@ group, or joins one by its code, sets theirs straight away: their
 Anyone without a password can also set one the first time they sign in, as
 before, and someone whose link expired does so. Either way the page is headed
 **Complete your registration** (**Set your password** for an admin or support
-agent). A student without all of their guardian's details (first name, last
-name and email) gives those first, as step 1, then their password as step 2.
-The guardian is saved as the student's profile saves one
-(`save_own_guardian`, as `PUT /api/v1/users/me/guardian/` does, which emails
-the guardian the permission form), then the password is set. From the link,
-`POST /api/v1/registration/password/` takes them as `guardian`; refused, no
-password is set, and the page goes back to step 1.
+agent). It only sets the password.
+
+A student without all of their guardian's details (first name, last name and
+email), unless permission's already given, gives them on the next page, before
+their pronouns (`needs_guardian` and `needs_pronouns` on `/users/me/`): right
+after their first password, or signing in, before any other page opens. The
+guardian is saved as the student's profile saves one
+(`PUT /api/v1/users/me/guardian/`, which emails the guardian the permission form).
 
 The registration form asks only the person filling it in to agree to the
 BIOTech Futures policies, so a student, mentor or supervisor someone else

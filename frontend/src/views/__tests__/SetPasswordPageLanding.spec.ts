@@ -66,9 +66,9 @@ describe('SetPasswordPage landing', () => {
     setSupervisorPages({ shown: false, shown_from: null })
   })
 
-  // A student someone else registered without their guardian's details gives
-  // them on this page before the password goes (main, 2026-10-24); this one
-  // has them, so the test is only about where the page goes afterwards.
+  // A student someone else registered without their guardian's details is asked
+  // for them after this page; this one has them, so the test is only about
+  // where the page goes.
   const studentWithGuardian = {
     ...student,
     pg_firstname: 'Pat',

@@ -98,9 +98,6 @@ export interface AboutYou extends PronounAnswer {
   profilePhoto: PhotoMetadata | null
 }
 
-/** Those as they're sent with a first password; a photo goes on its own. */
-export type AboutYouAnswers = Omit<AboutYou, 'profilePhoto'>
-
 const createAboutYou = (): AboutYou => ({
   pronouns: '',
   pronounsOther: '',

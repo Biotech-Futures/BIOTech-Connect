@@ -1062,16 +1062,23 @@ class MeSerializer(UserSerializer):
 
     isAdmin = serializers.SerializerMethodField()
     isSupport = serializers.SerializerMethodField()
-    # Whether the Set password page asks for their pronouns.
+    # Whether they're asked for their pronouns, and a student for their
+    # guardian, before anything else.
     needs_pronouns = serializers.SerializerMethodField()
+    needs_guardian = serializers.SerializerMethodField()
 
     class Meta(UserSerializer.Meta):
-        fields = list(UserSerializer.Meta.fields) + ["isAdmin", "isSupport", "needs_pronouns"]
+        fields = list(UserSerializer.Meta.fields) + ["isAdmin", "isSupport", "needs_pronouns", "needs_guardian"]
 
     def get_needs_pronouns(self, obj) -> bool:
         from .pronouns import needs_pronouns
 
         return needs_pronouns(obj)
+
+    def get_needs_guardian(self, obj) -> bool:
+        from .guardian_consent import needs_guardian
+
+        return needs_guardian(obj)
 
     def get_isAdmin(self, obj) -> bool:
         from apps.common.rbac import is_admin

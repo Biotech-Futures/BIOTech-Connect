@@ -8,11 +8,9 @@
  *
  * A student someone else registered (a teammate, their supervisor or an
  * admin) is emailed a link to that page with a token of their own
- * (?token=), which lasts until submissions close. Registered without all their guardian's
- * details, they give those too (GET registration/password/ says so).
+ * (?token=), which lasts until submissions close.
  */
 import { apiErrorFromResponse } from '@/utils/apiError'
-import type { AboutYouAnswers } from '@/registration/registration'
 import { buildSessionHeaders, resetCsrfToken, setCsrfToken } from '@/utils/csrf'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
@@ -55,44 +53,27 @@ export function releaseRegistrationPassword() {
   }
 }
 
-export interface RegistrationGuardian {
-  first_name: string
-  last_name: string
-  email: string
-}
-
 export interface RegistrationPasswordCheck {
-  /** A student registered without all their guardian's details. */
-  needsGuardian: boolean
-  /** What's on file of them, while some is missing. */
-  guardian: RegistrationGuardian | null
   /** Registered by others: they agree to the BIOTech Futures policies here. */
   needsPolicies: boolean
-  /** Registered by others: they give their pronouns here. */
-  needsPronouns: boolean
 }
 
-/** Whether the token still works, and whether they give their guardian too. */
+/** Whether the token still works, and whether they agree to the policies too. */
 export async function checkRegistrationPassword(token: string): Promise<RegistrationPasswordCheck> {
   const response = await fetch(`${ENDPOINT}?${new URLSearchParams({ token })}`, { credentials: 'include' })
   if (!response.ok) throw await apiErrorFromResponse(response, 'This link to set your password could not be opened.')
   const data = (await response.json().catch(() => null)) as Partial<RegistrationPasswordCheck> | null
   return {
-    needsGuardian: data?.needsGuardian === true,
-    guardian: data?.guardian ?? null,
     needsPolicies: data?.needsPolicies === true,
-    needsPronouns: data?.needsPronouns === true,
   }
 }
 
-/** Set their password (with their guardian, agreeing to the policies, and
- *  their pronouns, when asked): whether they're signed in by it. */
+/** Set their password (agreeing to the policies, when asked): whether they're
+ *  signed in by it. */
 export async function setRegistrationPassword(
   token: string,
   password: string,
-  guardian?: RegistrationGuardian,
   policiesAgreed = false,
-  aboutYou?: AboutYouAnswers,
 ): Promise<boolean> {
   const response = await fetch(ENDPOINT, {
     method: 'POST',
@@ -101,9 +82,7 @@ export async function setRegistrationPassword(
     body: JSON.stringify({
       token,
       password,
-      ...(guardian ? { guardian } : {}),
       ...(policiesAgreed ? { policiesAgreed } : {}),
-      ...aboutYou,
     }),
   })
   if (!response.ok) throw await apiErrorFromResponse(response, 'Could not set your password. Please try again.')

@@ -6,8 +6,7 @@
       <section class="set-password-card">
         <h1>{{ completingRegistration ? 'Complete your registration' : 'Set your password' }}</h1>
 
-        <!-- The link a registration email gave: checked before the form, which
-             asks for their guardian too if we don't have them. -->
+        <!-- The link a registration email gave: checked before the form. -->
         <p v-if="checkingLink" class="page-copy" role="status">Opening your link…</p>
 
         <template v-else-if="linkError">
@@ -24,182 +23,83 @@
           <RouterLink to="/login" class="btn btn-primary primary-action">Return to sign in</RouterLink>
         </template>
 
-        <!-- Their password was set, and only their photo wasn't. -->
-        <template v-else-if="photoNotSaved">
-          <p class="page-copy" role="alert">
-            Your password is set, but your photo couldn't be uploaded. You can add it on your profile.
-          </p>
-          <RouterLink to="/profile" class="btn btn-primary primary-action">Go to your profile</RouterLink>
-        </template>
-
         <template v-else>
-          <!-- A student registered by someone else, without their guardian's
-               details: those first, then their password. -->
-          <template v-if="needsGuardian">
-            <p class="step-label">Step {{ onGuardianStep ? 1 : 2 }} of 2</p>
-            <h2>{{ onGuardianStep ? 'Guardian details' : 'Password' }}</h2>
-          </template>
-          <p class="page-copy">
-            {{
-              onGuardianStep
-                ? "Add your parent or guardian's details. We'll email them the permission form."
-                : needsPronouns
-                  ? 'Create a password for your account, and tell us a little about you.'
-                  : 'Create a password for your account.'
-            }}
-          </p>
+          <p class="page-copy">Create a password for your account.</p>
 
-          <form
-            class="password-form"
-            novalidate
-            @submit.prevent="onGuardianStep ? continueToPassword() : submitPassword()"
-          >
-            <div v-if="onGuardianStep" class="guardian-fields">
-              <div class="field-group">
-                <label for="guardian-first-name">First name</label>
+          <form class="password-form" novalidate @submit.prevent="submitPassword">
+            <div class="field-group">
+              <label for="new-password">New password</label>
+              <div class="password-shell" :class="{ 'is-error': Boolean(passwordError) }">
                 <input
-                  id="guardian-first-name"
-                  ref="guardianInputRef"
-                  v-model="guardian.first_name"
-                  class="field-input"
-                  :class="{ 'is-error': Boolean(guardianErrors.first_name) }"
-                  autocomplete="off"
-                  required
-                  @input="clearMessages"
-                />
-              </div>
-
-              <div class="field-group">
-                <label for="guardian-last-name">Last name</label>
-                <input
-                  id="guardian-last-name"
-                  v-model="guardian.last_name"
-                  class="field-input"
-                  :class="{ 'is-error': Boolean(guardianErrors.last_name) }"
-                  autocomplete="off"
-                  required
-                  @input="clearMessages"
-                />
-              </div>
-
-              <div class="field-group">
-                <label for="guardian-email">Email</label>
-                <input
-                  id="guardian-email"
-                  v-model="guardian.email"
-                  class="field-input"
-                  :class="{ 'is-error': Boolean(guardianErrors.email) }"
-                  type="email"
-                  autocomplete="off"
-                  required
-                  @input="clearMessages"
-                />
-              </div>
-
-              <p v-if="guardianError" class="error-message" role="alert">{{ guardianError }}</p>
-
-              <button type="submit" class="btn btn-primary set-password-submit">Continue</button>
-            </div>
-
-            <template v-else>
-              <div class="field-group">
-                <label for="new-password">New password</label>
-                <div class="password-shell" :class="{ 'is-error': Boolean(passwordError) }">
-                  <input
-                    id="new-password"
-                    ref="passwordInputRef"
-                    v-model="newPassword"
-                    :type="showPassword ? 'text' : 'password'"
-                    autocomplete="new-password"
-                    minlength="8"
-                    required
-                    @input="clearMessages"
-                  />
-                  <button
-                    type="button"
-                    class="icon-button"
-                    :aria-label="showPassword ? 'Hide password' : 'Show password'"
-                    @click="showPassword = !showPassword"
-                  >
-                    <i class="fas" :class="showPassword ? 'fa-eye-slash' : 'fa-eye'"></i>
-                  </button>
-                </div>
-              </div>
-
-              <div class="field-group">
-                <label for="confirm-password">Confirm password</label>
-                <input
-                  id="confirm-password"
-                  v-model="confirmPassword"
-                  class="field-input"
-                  :class="{ 'is-error': Boolean(passwordError) }"
+                  id="new-password"
+                  ref="passwordInputRef"
+                  v-model="newPassword"
                   :type="showPassword ? 'text' : 'password'"
                   autocomplete="new-password"
+                  minlength="8"
                   required
                   @input="clearMessages"
                 />
+                <button
+                  type="button"
+                  class="icon-button"
+                  :aria-label="showPassword ? 'Hide password' : 'Show password'"
+                  @click="showPassword = !showPassword"
+                >
+                  <i class="fas" :class="showPassword ? 'fa-eye-slash' : 'fa-eye'"></i>
+                </button>
               </div>
+            </div>
 
-              <ul class="password-rules" aria-label="Password requirements">
-                <li :class="{ passed: newPassword.length >= 8 }">At least 8 characters</li>
-                <li :class="{ passed: passwordsMatch && confirmPassword.length > 0 }">Passwords match</li>
-              </ul>
-
-              <!-- Registered by someone else, who isn't asked for these: their
-                   pronouns and photo, as the registration form asks. -->
-              <RegistrationProfileExtras
-                v-if="needsPronouns || needsPolicies"
-                v-model:pronouns="aboutYou.pronouns"
-                v-model:pronouns-other="aboutYou.pronounsOther"
-                class="about-you"
-                prefix="set-password"
-                :errors="aboutProblems"
-                :preview-url="photoPreview"
-                :ask-pronouns="needsPronouns"
-                @photo-selected="choosePhoto"
-                @remove-photo="removePhoto"
+            <div class="field-group">
+              <label for="confirm-password">Confirm password</label>
+              <input
+                id="confirm-password"
+                v-model="confirmPassword"
+                class="field-input"
+                :class="{ 'is-error': Boolean(passwordError) }"
+                :type="showPassword ? 'text' : 'password'"
+                autocomplete="new-password"
+                required
+                @input="clearMessages"
               />
+            </div>
 
-              <!-- Someone registered by others agrees to the BIOTech Futures
-                   policies here, as the registration form asks the person
-                   filling it in. -->
-              <div v-if="needsPolicies" class="policies-agree">
-                <label class="policies-agree__check">
-                  <input
-                    v-model="policiesAgreed"
-                    type="checkbox"
-                    data-test="policies-agree"
-                    :aria-invalid="Boolean(policiesError)"
-                    :aria-describedby="policiesError ? 'policies-agree-error' : undefined"
-                    @change="policiesError = ''"
-                  />
-                  <span>
-                    I have read and agree to the
-                    <a :href="POLICIES_URL" target="_blank" rel="noopener noreferrer">BIOTech Futures policies</a>
-                  </span>
-                </label>
-                <p v-if="policiesError" id="policies-agree-error" class="policies-agree__error" role="alert">
-                  {{ policiesError }}
-                </p>
-              </div>
+            <ul class="password-rules" aria-label="Password requirements">
+              <li :class="{ passed: newPassword.length >= 8 }">At least 8 characters</li>
+              <li :class="{ passed: passwordsMatch && confirmPassword.length > 0 }">Passwords match</li>
+            </ul>
 
-              <p v-if="passwordError" class="error-message" role="alert">{{ passwordError }}</p>
-              <p v-if="statusMessage" class="status-message" aria-live="polite">{{ statusMessage }}</p>
+            <!-- Someone registered by others agrees to the BIOTech Futures
+                 policies here, as the registration form asks the person
+                 filling it in. -->
+            <div v-if="needsPolicies" class="policies-agree">
+              <label class="policies-agree__check">
+                <input
+                  v-model="policiesAgreed"
+                  type="checkbox"
+                  data-test="policies-agree"
+                  :aria-invalid="Boolean(policiesError)"
+                  :aria-describedby="policiesError ? 'policies-agree-error' : undefined"
+                  @change="policiesError = ''"
+                />
+                <span>
+                  I have read and agree to the
+                  <a :href="POLICIES_URL" target="_blank" rel="noopener noreferrer">BIOTech Futures policies</a>
+                </span>
+              </label>
+              <p v-if="policiesError" id="policies-agree-error" class="policies-agree__error" role="alert">
+                {{ policiesError }}
+              </p>
+            </div>
 
-              <button type="submit" class="btn btn-primary set-password-submit" :disabled="submitting">
-                <span v-if="submitting" class="button-spinner" aria-hidden="true"></span>
-                {{ submitting ? 'Setting password...' : 'Set password' }}
-              </button>
-              <button
-                v-if="needsGuardian"
-                type="button"
-                class="text-action"
-                :disabled="submitting"
-                @click="backToGuardian"
-              >
-                Back to guardian details
-              </button>
-            </template>
+            <p v-if="passwordError" class="error-message" role="alert">{{ passwordError }}</p>
+            <p v-if="statusMessage" class="status-message" aria-live="polite">{{ statusMessage }}</p>
+
+            <button type="submit" class="btn btn-primary set-password-submit" :disabled="submitting">
+              <span v-if="submitting" class="button-spinner" aria-hidden="true"></span>
+              {{ submitting ? 'Setting password...' : 'Set password' }}
+            </button>
           </form>
 
           <!-- Not signed in yet, straight after registering. -->
@@ -213,12 +113,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
-import RegistrationProfileExtras from '@/components/registration/RegistrationProfileExtras.vue'
 import { POLICIES_URL } from '@/constants/brand'
-import { isValidRegistrationEmail, type AboutYouAnswers } from '@/registration/registration'
 import {
   checkRegistrationPassword,
   heldRegistrationPassword,
@@ -229,8 +127,6 @@ import { useAuthStore } from '@/stores/auth'
 import { apiErrorFromUnknown, logApiError } from '@/utils/apiError'
 import { landingPath } from '@/utils/landing'
 import { takeReturnTo } from '@/utils/postLoginRedirect'
-import { isProfilePhoto, PROFILE_PHOTO_PROBLEM, saveOwnPhoto } from '@/utils/profilePhoto'
-import { pronounErrors } from '@/utils/pronouns'
 
 const props = withDefaults(
   defineProps<{
@@ -261,8 +157,7 @@ const mentorPasswordSet = ref(false)
 
 // A student someone else registered (a teammate, their supervisor or an
 // admin) comes from their registration email, with a token of their own
-// (?token=, until submissions close). It's checked first: whether it still works, and
-// whether they give their guardian too.
+// (?token=, until submissions close). It's checked first: whether it still works.
 const linkToken = (() => {
   const token = router.currentRoute?.value?.query?.token
   return props.registration && typeof token === 'string' ? token : ''
@@ -270,33 +165,8 @@ const linkToken = (() => {
 const registrationToken = linkToken || held?.token || ''
 const checkingLink = ref(Boolean(linkToken))
 const linkError = ref('')
-const linkNeedsGuardian = ref(false)
 const linkNeedsPolicies = ref(false)
-const linkNeedsPronouns = ref(false)
 
-// A student someone else registered (a supervisor, a teammate or an admin)
-// without all their guardian's details: they give them here too, whether
-// signed in on first sign-in or from their registration email's link.
-const needsGuardian = computed(() => {
-  if (props.registration) return linkNeedsGuardian.value
-  const user = auth.user
-  if (!user || String(user.current_role_name || '').toLowerCase() !== 'student') {
-    return false
-  }
-  return !(user.pg_firstname?.trim() && user.pg_lastname?.trim() && user.pg_email?.trim())
-})
-const guardian = reactive({
-  first_name: auth.user?.pg_firstname || '',
-  last_name: auth.user?.pg_lastname || '',
-  email: auth.user?.pg_email || '',
-})
-const guardianError = ref('')
-const guardianErrors = reactive<Record<string, string>>({})
-const guardianInputRef = ref<HTMLInputElement | null>(null)
-
-// Their guardian first, then their password (when the guardian's asked for).
-const step = ref<'guardian' | 'password'>('guardian')
-const onGuardianStep = computed(() => needsGuardian.value && step.value === 'guardian')
 // A student, mentor or supervisor is completing their registration; an admin
 // or a support agent is only setting a first password.
 const completingRegistration = computed(() => props.registration || (!auth.isAdmin && !auth.isSupportOnly))
@@ -311,85 +181,10 @@ const policiesAgreed = ref(false)
 const policiesError = ref('')
 const POLICIES_NEEDED = 'Agree to the BIOTech Futures policies to continue.'
 
-// Their pronouns, and a photo if they like, likewise: the form doesn't ask for
-// someone else's. The server says whose pronouns aren't on file
-// (needs_pronouns); a supervisor or an admin may have given them.
-const needsPronouns = computed(() =>
-  props.registration ? linkNeedsPronouns.value : auth.user?.needs_pronouns === true,
-)
-const aboutYou = reactive<AboutYouAnswers>({ pronouns: '', pronounsOther: '' })
-// What's wrong with them, by box (RegistrationProfileExtras names them so).
-const aboutProblems = ref<Record<string, string>>({})
-const setAboutProblems = (problems: Record<string, string>) => {
-  aboutProblems.value = Object.fromEntries(
-    Object.entries(problems).map(([field, message]) => [`set-password.${field}`, message]),
-  )
-  return Object.keys(problems).length > 0
-}
-const aboutYouToSend = () => (needsPronouns.value ? { ...aboutYou } : undefined)
-
-function validateAboutYou() {
-  if (!needsPronouns.value) return true
-  return !setAboutProblems(pronounErrors(aboutYou))
-}
-
-// Their answers refused by the server: said by their boxes.
-function aboutYouRefused(fields: Record<string, string[] | undefined>) {
-  const refused = Object.keys(aboutYou).filter((field) => fields[field]?.[0])
-  return setAboutProblems(Object.fromEntries(refused.map((field) => [field, fields[field]![0]!])))
-}
-
-// Their photo, saved once they're signed in with a password.
-const photo = ref<File | null>(null)
-const photoPreview = ref('')
-const photoNotSaved = ref(false)
-function removePhoto() {
-  if (photoPreview.value) URL.revokeObjectURL(photoPreview.value)
-  photoPreview.value = ''
-  photo.value = null
-  delete aboutProblems.value['set-password.profilePhoto']
-}
-function choosePhoto(file: File) {
-  removePhoto()
-  if (!isProfilePhoto(file)) {
-    aboutProblems.value['set-password.profilePhoto'] = PROFILE_PHOTO_PROBLEM
-    return
-  }
-  photo.value = file
-  photoPreview.value = URL.createObjectURL(file)
-}
-onBeforeUnmount(() => {
-  if (photoPreview.value) URL.revokeObjectURL(photoPreview.value)
-})
-// Whether to carry on: not when it couldn't be saved, which the page says.
-async function photoSaved() {
-  if (!photo.value) return true
-  photoNotSaved.value = !(await saveOwnPhoto(photo.value))
-  return !photoNotSaved.value
-}
-
-async function continueToPassword() {
-  clearMessages()
-  if (!validateGuardian()) return
-  step.value = 'password'
-  await nextTick()
-  passwordInputRef.value?.focus()
-}
-
-async function backToGuardian() {
-  clearMessages()
-  step.value = 'guardian'
-  await nextTick()
-  guardianInputRef.value?.focus()
-}
-
 function clearMessages() {
   passwordError.value = ''
   statusMessage.value = ''
-  guardianError.value = ''
   policiesError.value = ''
-  aboutProblems.value = {}
-  Object.keys(guardianErrors).forEach((key) => delete guardianErrors[key])
 }
 
 // The policies not agreed to, as the page or the server says.
@@ -397,19 +192,6 @@ function policiesRefused(fields: Record<string, string[] | undefined>) {
   const message = fields.policiesAgreed?.[0]
   if (message) policiesError.value = message
   return Boolean(message)
-}
-
-function validateGuardian() {
-  if (!needsGuardian.value) return true
-
-  if (!guardian.first_name.trim()) guardianErrors.first_name = "Enter your guardian's first name."
-  if (!guardian.last_name.trim()) guardianErrors.last_name = "Enter your guardian's last name."
-  if (!guardian.email.trim()) guardianErrors.email = "Enter your guardian's email."
-  else if (!isValidRegistrationEmail(guardian.email)) guardianErrors.email = 'Enter a valid email for your guardian.'
-
-  const first = Object.values(guardianErrors)[0]
-  if (first) guardianError.value = first
-  return !first
 }
 
 function validatePasswordForm() {
@@ -439,7 +221,7 @@ function validatePasswordForm() {
 async function submitPassword() {
   if (submitting.value) return
   clearMessages()
-  if (!validateGuardian() || !validateAboutYou() || !validatePasswordForm()) return
+  if (!validatePasswordForm()) return
   if (needsPolicies.value && !policiesAgreed.value) {
     policiesError.value = POLICIES_NEEDED
     return
@@ -454,23 +236,13 @@ async function submitPassword() {
   }
 
   try {
-    if (needsGuardian.value && !(await saveGuardian())) return
-
-    const user = await auth.setInitialPassword(
-      newPassword.value,
-      needsPolicies.value && policiesAgreed.value,
-      aboutYouToSend(),
-    )
+    const user = await auth.setInitialPassword(newPassword.value, needsPolicies.value && policiesAgreed.value)
 
     if (user.must_change_password) {
       passwordError.value = 'Password was set, but your account still requires password setup.'
       statusMessage.value = ''
       return
     }
-
-    if (!(await photoSaved())) return
-    // It shows in the site's top bar.
-    if (photo.value) await auth.fetchUserData()
 
     // A student, mentor or supervisor goes on to their profile, as they do
     // straight after registering. An admin or a support agent goes to the
@@ -483,44 +255,18 @@ async function submitPassword() {
   } catch (error) {
     const apiError = apiErrorFromUnknown(error, 'Could not set your password. Please try again.')
     logApiError('set-initial-password', apiError)
-    const fields = apiError.fields ?? {}
-    if (!policiesRefused(fields) && !aboutYouRefused(fields)) passwordError.value = apiError.message
+    if (!policiesRefused(apiError.fields ?? {})) passwordError.value = apiError.message
     statusMessage.value = ''
   } finally {
     submitting.value = false
   }
 }
 
-// Their guardian, saved as their profile saves one: the guardian is emailed
-// the permission form. Whether it was saved.
-async function saveGuardian() {
-  try {
-    await auth.updateGuardian({
-      first_name: guardian.first_name.trim(),
-      last_name: guardian.last_name.trim(),
-      email: guardian.email.trim().toLowerCase(),
-    })
-    return true
-  } catch (error) {
-    const apiError = apiErrorFromUnknown(error, 'Could not save your guardian details. Please try again.')
-    logApiError('set-password-guardian', apiError)
-    guardianError.value = Object.values(apiError.fields ?? {})[0]?.[0] || apiError.message
-    statusMessage.value = ''
-    // Shown with their details, to change them.
-    step.value = 'guardian'
-    return false
-  }
-}
-
-// The emailed link: whether it still works, and whether they give their
-// guardian too (with what's on file of them). Whether the form can show.
+// The emailed link: whether it still works. Whether the form can show.
 async function checkLink() {
   try {
     const check = await checkRegistrationPassword(linkToken)
-    linkNeedsGuardian.value = check.needsGuardian
     linkNeedsPolicies.value = check.needsPolicies
-    linkNeedsPronouns.value = check.needsPronouns
-    if (check.guardian) Object.assign(guardian, check.guardian)
     return true
   } catch (error) {
     const apiError = apiErrorFromUnknown(error, 'This link to set your password could not be opened.')
@@ -533,47 +279,30 @@ async function checkLink() {
 }
 
 // Straight after registering, or from the registration email's link: set by
-// its token (their guardian first, when asked for), then signed in to their
-// profile (a mentor waits for their account to be activated).
+// its token, then signed in to their profile (a mentor waits for their account
+// to be activated).
 async function submitRegistrationPassword() {
   try {
     const signedIn = await setRegistrationPassword(
       registrationToken,
       newPassword.value,
-      needsGuardian.value
-        ? {
-            first_name: guardian.first_name.trim(),
-            last_name: guardian.last_name.trim(),
-            email: guardian.email.trim().toLowerCase(),
-          }
-        : undefined,
       needsPolicies.value && policiesAgreed.value,
-      aboutYouToSend(),
     )
     releaseRegistrationPassword()
     if (!signedIn) {
       mentorPasswordSet.value = true
       return
     }
-    const saved = await photoSaved()
     await auth.fetchUserData()
-    if (saved) await router.replace('/profile')
+    await router.replace('/profile')
   } catch (error) {
     const apiError = apiErrorFromUnknown(error, 'Could not set your password. Please try again.')
     logApiError('set-registration-password', apiError)
     const fields = apiError.fields ?? {}
     statusMessage.value = ''
     // The policies not agreed to: said by the box.
-    if (policiesRefused(fields) || aboutYouRefused(fields)) return
-    // The guardian's details refused (their own email, say): said there.
-    const guardianFields = Object.keys(fields).filter((key) => key in guardian)
-    if (needsGuardian.value && !fields.password?.[0] && guardianFields.length) {
-      guardianFields.forEach((key) => (guardianErrors[key] = fields[key]?.[0] || apiError.message))
-      guardianError.value = guardianErrors[guardianFields[0]!] || apiError.message
-      step.value = 'guardian'
-    } else {
-      passwordError.value = fields.password?.[0] || apiError.message
-    }
+    if (policiesRefused(fields)) return
+    passwordError.value = fields.password?.[0] || apiError.message
   } finally {
     submitting.value = false
   }
@@ -601,7 +330,7 @@ onMounted(async () => {
   }
 
   await nextTick()
-  ;(onGuardianStep.value ? guardianInputRef : passwordInputRef).value?.focus()
+  passwordInputRef.value?.focus()
 })
 </script>
 
@@ -619,17 +348,6 @@ onMounted(async () => {
 .set-password-page,
 .set-password-page * {
   box-sizing: border-box;
-}
-
-/* The registration form's fields, in the same colours here. */
-.about-you {
-  --registration-ink: var(--teal);
-  --registration-muted: var(--text-muted);
-  --registration-green: var(--dark-green);
-  --registration-green-dark: #015940;
-  --registration-line: var(--border-light);
-  --registration-field-line: var(--border-light);
-  margin-top: 24px;
 }
 
 .set-password-shell {
@@ -654,23 +372,6 @@ h1 {
   margin: 0;
   color: var(--text-muted);
   line-height: 1.6;
-}
-
-/* Two steps for a student's guardian, then their password: which one, and
-   its title under the page's. */
-.step-label {
-  margin: 0 0 2px;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-h2 {
-  margin: 0 0 4px;
-  font-size: 1.15rem;
-  line-height: 1.3;
 }
 
 .field-group {

@@ -6,18 +6,14 @@ back with the password they choose. A student someone else registers (a
 teammate, their supervisor or an admin) is emailed a link with one instead
 (``emailed_password_url``), in their registration email.
 
-- ``GET /api/v1/registration/password/?token=``: whether the page asks for
-  their parent or guardian too, ``{needsGuardian, guardian, needsPolicies, needsPronouns}``
-  (``guardian``: what's on file). A student registered without all their
-  guardian's details gives them with their password, as at first sign-in;
-  and someone registered by others agrees to the policies
-  (``needs_policies``) and gives their pronouns (``pronouns.needs_pronouns``).
-  The page adds a photo once they're signed in.
-- ``POST /api/v1/registration/password/`` ``{token, password, guardian?,
-  policiesAgreed?, pronouns?, pronounsOther?}``: checks the policies are agreed
-  to and their pronouns given when asked, saves the
-  guardian if they're asked for (``save_own_guardian``: emailed the consent
-  form), then sets the account's first password (and when they agreed), as the
+- ``GET /api/v1/registration/password/?token=``: ``{needsPolicies}``, whether
+  they agree to the policies too (``needs_policies``), as someone registered by
+  others does. A student's guardian and pronouns, if we don't have them, are
+  asked for next, once they're signed in (``guardian_consent.needs_guardian``,
+  ``pronouns.needs_pronouns``).
+- ``POST /api/v1/registration/password/`` ``{token, password,
+  policiesAgreed?}``: checks the policies are agreed
+  to when asked, then sets the account's first password (and when they agreed), as the
   first-sign-in page does (``SetPasswordView``), and signs them in, answering
   ``{signedIn, user, csrfToken}``. An account that isn't active isn't
   signed in (``signedIn: false``).
@@ -50,8 +46,7 @@ from apps.common.pii import email_log_tag
 from apps.common.rbac import is_admin, user_has_role
 from apps.common.role_names import ROLE_MENTOR, ROLE_STUDENT, ROLE_SUPERVISOR
 
-from .models import RegistrationSubmission, StudentProfile, User
-from .pronouns import needs_pronouns, require_pronouns
+from .models import RegistrationSubmission, User
 
 logger = logging.getLogger(__name__)
 
@@ -154,22 +149,6 @@ def _unset(user) -> None:
         raise serializers.ValidationError({"detail": "Your password is already set. Sign in with it."})
 
 
-def _guardian_on_file(user) -> dict | None:
-    """A student's guardian as their profile has it, while any of it is
-    missing; None for anyone else, or a student with all of it."""
-    if not user_has_role(user, ROLE_STUDENT):
-        return None
-    profile = StudentProfile.objects.filter(user=user).first()
-    if profile is None:
-        return None
-    guardian = {
-        "first_name": (profile.pg_first_name or "").strip(),
-        "last_name": (profile.pg_last_name or "").strip(),
-        "email": (profile.pg_email or "").strip(),
-    }
-    return None if all(guardian.values()) else guardian
-
-
 def with_password_token(data):
     """A self-registration's receipt, with the token for its account while it
     has no password. Anything else unchanged."""
@@ -192,11 +171,7 @@ class RegistrationPasswordView(APIView):
     def get(self, request):
         user = _account(request.query_params.get("token"))
         _unset(user)
-        guardian = _guardian_on_file(user)
-        return Response({
-            "needsGuardian": guardian is not None, "guardian": guardian, "needsPolicies": needs_policies(user),
-            "needsPronouns": needs_pronouns(user),
-        })
+        return Response({"needsPolicies": needs_policies(user)})
 
     def post(self, request):
         password = request.data.get("password") or ""
@@ -206,15 +181,8 @@ class RegistrationPasswordView(APIView):
         if len(password) < 8:
             raise serializers.ValidationError({"password": ["Password must be at least 8 characters."]})
         agreeing = require_policies_agreed(user, request.data)
-        answered = require_pronouns(user, request.data)
-        # Their guardian first, as at first sign-in: refused, no password is set.
-        if _guardian_on_file(user) is not None:
-            from .views import save_own_guardian
-
-            guardian = request.data.get("guardian")
-            save_own_guardian(user, guardian if isinstance(guardian, dict) else {})
         user.set_password(password)
-        fields = ["password", *answered]
+        fields = ["password"]
         if agreeing:
             user.policies_agreed_at = timezone.now()
             fields.append("policies_agreed_at")

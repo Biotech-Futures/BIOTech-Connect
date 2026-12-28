@@ -103,6 +103,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/auth/reset-password', name: 'password-reset', component: () => import('@/views/PasswordResetPage.vue') },
   { path: '/reset-password', redirect: (to) => ({ path: '/auth/reset-password', query: to.query }) },
   { path: '/auth/set-password', name: 'set-password', component: () => import('@/views/SetPasswordPage.vue'), meta: { siteHeader: true } },
+  // After it, or signing in: a student's guardian, and pronouns, if we don't have them.
+  { path: '/auth/pronouns', name: 'pronouns', component: () => import('@/views/PronounsPage.vue'), meta: { siteHeader: true } },
   // Guardians open this from the consent email; no account needed.
   { path: '/consent/:token', name: 'guardian-consent', component: () => import('@/views/ConsentPage.vue'), meta: { public: true, siteHeader: true } },
   // Opened from a supervisor's Copy Details Link; no account needed.

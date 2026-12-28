@@ -77,7 +77,7 @@ const router = createRouter({
 })
 
 import { useAuthStore } from '../stores/auth'
-import { landingPath, SUPPORT_ACCESS_PATH } from '@/utils/landing'
+import { landingPath, PRONOUNS_PATH, SUPPORT_ACCESS_PATH } from '@/utils/landing'
 import { rememberReturnTo } from '../utils/postLoginRedirect'
 import { isSupervisorHiddenPath, loadSupervisorPages } from '../composables/useSupervisorPages'
 import { resolveSupervisorRegistrationRouteAccess } from './registrationAccess'
@@ -112,6 +112,19 @@ router.beforeEach((to, from, next) => {
 
   } else if (isPasswordSetupPath && auth.isAuthenticated && !auth.mustChangePassword) {
     next(landingPath(auth))
+
+  } else if (
+    auth.isAuthenticated &&
+    (auth.user?.needs_guardian || auth.user?.needs_pronouns) &&
+    !isPublicPath &&
+    // Setting a first password comes before it (or each would send to the other).
+    !isPasswordSetupPath &&
+    to.path !== PRONOUNS_PATH
+  ) {
+    // Asked for their guardian and pronouns, if we don't have them, until they
+    // answer: then the page they were going to.
+    rememberReturnTo(to.fullPath)
+    next(PRONOUNS_PATH)
 
   } else if (!isPublicPath && !auth.isAuthenticated) {
     // Signing in brings them back here, e.g. to the page an email linked to.

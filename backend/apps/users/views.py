@@ -180,14 +180,11 @@ class SetPasswordView(APIView):
             )
         # A student, mentor or supervisor someone else registered agrees to the
         # BIOTech Futures policies here, as the registration form asks.
-        # They give their pronouns here too, as that form asks.
-        from .pronouns import require_pronouns
         from .registration_password import require_policies_agreed
 
         agreeing = require_policies_agreed(request.user, request.data)
-        answered = require_pronouns(request.user, request.data)
         request.user.set_password(password)
-        fields = ["password", *answered]
+        fields = ["password"]
         if agreeing:
             request.user.policies_agreed_at = timezone.now()
             fields.append("policies_agreed_at")
@@ -1067,10 +1064,8 @@ def _own_guardian_profile(user):
 
 def save_own_guardian(user, data) -> None:
     """A student gives their own parent/guardian (``data``: first_name,
-    last_name, email), as MeGuardianView and the Set password page a
-    registration email links to (registration_password) take it: checked,
-    saved, and the guardian emailed the consent form. Raises what the view
-    answers with."""
+    last_name, email), as MeGuardianView takes it: checked, saved, and the
+    guardian emailed the consent form. Raises what the view answers with."""
     serializer = StudentGuardianUpdateSerializer(data=data, context={"user": user})
     serializer.is_valid(raise_exception=True)
     first_name = serializer.validated_data["first_name"]
@@ -1121,6 +1116,22 @@ def save_own_guardian(user, data) -> None:
     email_new_guardian(profile)
 
 
+class MePronounsView(APIView):
+    """POST ``{pronouns, pronounsOther?}``: someone whose pronouns aren't on file
+    gives them, asked until they do (``apps.users.pronouns``).
+    Once they are, this changes nothing: they're changed on their profile."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from .pronouns import require_pronouns
+
+        fields = require_pronouns(request.user, request.data)
+        if fields:
+            request.user.save(update_fields=fields)
+        return Response(MeSerializer(request.user).data)
+
+
 class MeGuardianView(APIView):
     """A student updates the parent/guardian on their own profile.
 
@@ -1142,14 +1153,15 @@ class MeGuardianView(APIView):
         return _own_guardian_profile(request.user)
 
     def _response(self, request):
-        return Response(UserSerializer(request.user).data)
+        # As /users/me/ answers: what else they're asked for stays known.
+        return Response(MeSerializer(request.user).data)
 
-    @extend_schema(request=StudentGuardianUpdateSerializer, responses={200: UserSerializer})
+    @extend_schema(request=StudentGuardianUpdateSerializer, responses={200: MeSerializer})
     def put(self, request):
         save_own_guardian(request.user, request.data)
         return self._response(request)
 
-    @extend_schema(request=None, responses={200: UserSerializer})
+    @extend_schema(request=None, responses={200: MeSerializer})
     @transaction.atomic
     def delete(self, request):
         profile = self._profile(request)

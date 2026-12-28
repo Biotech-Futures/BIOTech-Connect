@@ -3,8 +3,9 @@
 Someone registering themselves gives them on the registration form. A
 supervisor or an admin registering a student may give theirs, if they know.
 Anyone registered by someone else (a teammate, their supervisor, an admin or an
-import) whose pronouns aren't on file is asked as they set their first password
-(``needs_pronouns``). An answer is needed then, and it can be not to say.
+import) whose pronouns aren't on file is asked once they're signed in, from
+their first password on, until they answer (``needs_pronouns``,
+``MePronounsView``). An answer is needed, and it can be not to say.
 
 Sent as ``pronouns`` with ``pronounsOther``, their own words when the choice is
 to type them (``Other``: "I use a different term" on the page, as
@@ -54,9 +55,9 @@ def needs_pronouns(user) -> bool:
 
 
 def require_pronouns(user, data) -> list[str]:
-    """Set the pronouns someone who's asked for them gives with their first
-    password on ``user`` (not saved). The fields set, none when they aren't
-    asked. Raises when they're missing."""
+    """Set the pronouns someone who's asked for them gives on ``user`` (not
+    saved). The fields set, none when they aren't asked. Raises when they're
+    missing."""
     if not needs_pronouns(user):
         return []
     errors = pronouns_errors(data)

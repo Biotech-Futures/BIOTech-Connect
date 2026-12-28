@@ -1,9 +1,8 @@
 <template>
   <!-- Pronouns and a profile photo (optional), for whoever is registering
-       themselves: a student, a mentor or a supervisor; and for anyone
-       someone else registered, with their first password. -->
+       themselves: a student, a mentor or a supervisor. -->
   <div class="profile-extras">
-    <div v-if="askPronouns" class="profile-extras__grid">
+    <div class="profile-extras__grid">
       <RegistrationTextField
         :id="fieldId('pronouns')"
         v-model="pronouns"
@@ -81,10 +80,8 @@ const props = withDefaults(
     prefix: string
     errors: Record<string, string>
     previewUrl?: string
-    /** Not when they're on file already: only a photo then. */
-    askPronouns?: boolean
   }>(),
-  { previewUrl: '', askPronouns: true },
+  { previewUrl: '' },
 )
 
 const emit = defineEmits<{

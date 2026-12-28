@@ -1,5 +1,5 @@
 // Pronouns: a listed choice, or Other with their own words. Needed when
-// registering or setting a first password, as the server checks
+// registering, or once signed in if we don't have them, as the server checks
 // (apps/users/pronouns.py).
 export const PRONOUN_OPTIONS = ['She/her', 'He/him', 'They/them', 'Other', 'Prefer not to answer'] as const
 

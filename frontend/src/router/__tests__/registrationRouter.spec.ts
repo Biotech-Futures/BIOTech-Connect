@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { setSupervisorPages } from '@/composables/useSupervisorPages'
 import { useAuthStore } from '@/stores/auth'
 import router from '@/router'
+import { takeReturnTo } from '@/utils/postLoginRedirect'
 
 // Management > Challenge Start > Pages Visibility, as it starts: the pages
 // hidden, no date set. Each test below sets its own (setSupervisorPages).
@@ -54,6 +55,31 @@ describe('registration in the current application router', () => {
     expect(router.resolve('/analytics/registration').name).toBe('registration-analytics')
     await router.push('/register')
     expect(router.currentRoute.value.name).toBe('register')
+  })
+
+  it.each(['needs_pronouns', 'needs_guardian'])('asks for what we do not have before any other page: %s', async (needs) => {
+    setSupervisorPages(SHOWN)
+    const auth = useAuthStore()
+    const user = {
+      id: 1, email: 'student@example.test', first_name: 'New', last_name: 'Student', current_role_name: 'student',
+    }
+    // A first password comes first.
+    auth.loginWithUser({ ...user, must_change_password: true, [needs]: true })
+    await router.push('/profile')
+    expect(router.currentRoute.value.path).toBe('/auth/set-password')
+
+    auth.loginWithUser({ ...user, [needs]: true })
+    for (const path of ['/dashboard', '/login', '/auth/set-password', '/events?month=3']) {
+      await router.push('/register')
+      await router.push(path)
+      expect(router.currentRoute.value.path).toBe('/auth/pronouns')
+    }
+    // Then the page they were going to.
+    expect(takeReturnTo(router)).toBe('/events?month=3')
+    // Answered: asked no more.
+    auth.loginWithUser({ ...user, [needs]: false })
+    await router.push('/profile')
+    expect(router.currentRoute.value.path).toBe('/profile')
   })
 
   it('preserves the first-password gate for protected supervisor intake', async () => {

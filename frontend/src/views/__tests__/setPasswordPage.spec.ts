@@ -3,7 +3,6 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { routerKey } from 'vue-router'
 
-import { pickAppSelect } from '@/__tests__/appSelect'
 import SetPasswordPage from '@/views/SetPasswordPage.vue'
 import { heldRegistrationPassword, holdRegistrationPassword } from '@/registration/registrationPassword'
 import { useAuthStore } from '@/stores/auth'
@@ -130,45 +129,21 @@ describe('from a registration email', () => {
     return wrapper
   }
 
-  it('asks a student registered without their guardian for them, then their password, then opens their profile', async () => {
+  it('asks for just a password, and to agree to the policies, then opens their profile', async () => {
     const send = vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).includes('/registration/password/')) {
-        return init?.method === 'POST'
-          ? json({ signedIn: true, csrfToken: 'rotated' })
-          : json({
-              needsGuardian: true, guardian: { first_name: 'Taylor', last_name: '', email: '' }, needsPolicies: true,
-            })
+        return init?.method === 'POST' ? json({ signedIn: true, csrfToken: 'rotated' }) : json({ needsPolicies: true })
       }
-      return json({ id: 7, email: 'pupil@example.com', current_role_name: 'student', must_change_password: false })
+      return json({ id: 7, must_change_password: false, needs_guardian: true, needs_pronouns: true })
     })
     vi.stubGlobal('fetch', send)
     const wrapper = opened()
     await flushPromises()
     expect(calls(send)[0]).toMatchObject({ url: expect.stringContaining('token=emailed-token'), method: 'GET' })
-    // Step 1: their guardian, what's on file already filled in.
     expect(wrapper.get('h1').text()).toBe('Complete your registration')
-    expect(wrapper.get('.step-label').text()).toBe('Step 1 of 2')
-    expect(wrapper.get('h2').text()).toBe('Guardian details')
-    expect(wrapper.get('#guardian-first-name').element).toHaveProperty('value', 'Taylor')
-    expect(wrapper.find('#new-password').exists()).toBe(false)
-
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(wrapper.get('.error-message').text()).toBe("Enter your guardian's last name.")
-    expect(wrapper.find('#new-password').exists()).toBe(false)
-
-    await wrapper.get('#guardian-last-name').setValue('Pupil')
-    await wrapper.get('#guardian-email').setValue('Taylor@Example.com')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    // Step 2: their password, and back to change the guardian, kept as given.
-    expect(wrapper.get('.step-label').text()).toBe('Step 2 of 2')
-    expect(wrapper.get('h2').text()).toBe('Password')
-    expect(wrapper.find('#guardian-first-name').exists()).toBe(false)
-    await wrapper.findAll('button').find((button) => button.text() === 'Back to guardian details')!.trigger('click')
-    expect(wrapper.get('#guardian-last-name').element).toHaveProperty('value', 'Pupil')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    // Their guardian and pronouns are asked for on the next page (PronounsPage).
+    expect(wrapper.text()).not.toMatch(/step|guardian|pronouns|photo/i)
+    expect(wrapper.findAll('input')).toHaveLength(3)
 
     // The policies, agreed to before anything is sent.
     await choosePassword(wrapper)
@@ -182,127 +157,20 @@ describe('from a registration email', () => {
     await flushPromises()
     expect(calls(send).find((call) => call.method === 'POST')).toMatchObject({
       url: expect.stringContaining('/api/v1/registration/password/'),
-      body: {
-        token: 'emailed-token',
-        password: 'a-good-password',
-        guardian: { first_name: 'Taylor', last_name: 'Pupil', email: 'taylor@example.com' },
-        policiesAgreed: true,
-      },
     })
+    expect(calls(send).find((call) => call.method === 'POST')!.body).toEqual({
+      token: 'emailed-token', password: 'a-good-password', policiesAgreed: true,
+    })
+    // The site asks for those before that opens (router/index.ts).
     expect(router.replace).toHaveBeenCalledWith('/profile')
   })
 
-  it('takes them back to their guardian when the server refuses them', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) =>
-      init?.method === 'POST'
-        ? json({
-            error: "Enter your parent or guardian's email, not your own.", code: 'invalid', request_id: 'x',
-            fields: { email: ["Enter your parent or guardian's email, not your own."] },
-          }, 400)
-        : json({ needsGuardian: true, guardian: { first_name: '', last_name: '', email: '' }, needsPolicies: false }),
-    ))
+  it('leaves the policies out when they are agreed to', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ needsPolicies: false })))
     const wrapper = opened()
     await flushPromises()
-    await wrapper.get('#guardian-first-name').setValue('Taylor')
-    await wrapper.get('#guardian-last-name').setValue('Pupil')
-    await wrapper.get('#guardian-email').setValue('pupil@example.com')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    await choosePassword(wrapper)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(wrapper.get('.step-label').text()).toBe('Step 1 of 2')
-    expect(wrapper.get('.guardian-fields .error-message').text()).toBe(
-      "Enter your parent or guardian's email, not your own.",
-    )
-    expect(wrapper.get('#guardian-email').classes()).toContain('is-error')
-    expect(router.replace).not.toHaveBeenCalled()
-  })
-
-  it('just asks for a password when their guardian is on file and the policies agreed to', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json({ needsGuardian: false, guardian: null, needsPolicies: false })))
-    const wrapper = opened()
-    await flushPromises()
-    expect(wrapper.find('.step-label').exists()).toBe(false)
-    expect(wrapper.find('.guardian-fields').exists()).toBe(false)
     expect(wrapper.find('[data-test="policies-agree"]').exists()).toBe(false)
     expect(wrapper.find('#new-password').exists()).toBe(true)
-  })
-
-  it('asks their pronouns when they are not on file, and sends them with their password', async () => {
-    const send = vi.fn(async (url: string, init?: RequestInit) => {
-      if (!String(url).includes('/registration/password/')) return json({ id: 7, must_change_password: false })
-      return init?.method === 'POST'
-        ? json({ signedIn: true, csrfToken: 'rotated' })
-        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsPronouns: true })
-    })
-    vi.stubGlobal('fetch', send)
-    const wrapper = opened()
-    await flushPromises()
-    const posts = () => calls(send).filter((call) => call.method === 'POST')
-
-    await choosePassword(wrapper)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(wrapper.text()).toContain('Choose your pronouns.')
-    expect(posts()).toEqual([])
-
-    await pickAppSelect(wrapper, '#set-password-pronouns', 'They/them')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(posts()).toHaveLength(1)
-    expect(posts()[0]!.body).toMatchObject({ password: 'a-good-password', pronouns: 'They/them' })
-    expect(router.replace).toHaveBeenCalledWith('/profile')
-  })
-
-  it('offers only a photo when their supervisor gave their pronouns', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
-      json({ needsGuardian: false, guardian: null, needsPolicies: true, needsPronouns: false })))
-    const wrapper = opened()
-    await flushPromises()
-    expect(wrapper.find('#set-password-pronouns').exists()).toBe(false)
-    expect(wrapper.find('#set-password-profilePhoto').exists()).toBe(true)
-  })
-
-  it.each([
-    ['opens their profile once their photo is saved too', 200],
-    ["says when only their photo couldn't be saved", 500],
-  ])('%s', async (_what, status) => {
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:chosen', revokeObjectURL: () => {} }))
-    const sent: string[] = []
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      const path = String(url)
-      if (init?.method === 'POST') sent.push(path)
-      if (path.includes('/profile-image/')) {
-        expect(((init!.body as FormData).get('image') as File).name).toBe('me.png')
-        return json({}, status)
-      }
-      if (!path.includes('/registration/password/')) return json({ id: 7, csrfToken: 'csrf' })
-      return init?.method === 'POST'
-        ? json({ signedIn: true, csrfToken: 'rotated' })
-        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsPronouns: true })
-    }))
-    const wrapper = opened()
-    await flushPromises()
-    const input = wrapper.get('#set-password-profilePhoto')
-    Object.defineProperty(input.element, 'files', { value: [new File(['photo'], 'me.png', { type: 'image/png' })] })
-    await input.trigger('change')
-    expect(wrapper.get('.photo-field__preview img').attributes('src')).toBe('blob:chosen')
-
-    await choosePassword(wrapper)
-    await pickAppSelect(wrapper, '#set-password-pronouns', 'Prefer not to answer')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    // After the password, as it needs them signed in.
-    expect(sent.map((path) => path.split('/').at(-2))).toEqual(['password', 'profile-image'])
-    if (status === 200) {
-      expect(router.replace).toHaveBeenCalledWith('/profile')
-    } else {
-      expect(router.replace).not.toHaveBeenCalled()
-      expect(wrapper.get('[role="alert"]').text()).toContain("your photo couldn't be uploaded")
-      expect(wrapper.get('a.primary-action').attributes('href')).toBe('/profile')
-    }
   })
 
   it('says so when the link has expired, and offers sign in', async () => {
@@ -324,7 +192,7 @@ describe('first sign-in', () => {
     } as never
   }
 
-  it('asks a student registered without their guardian for them too', async () => {
+  it('sets just their password, even without their guardian on file', async () => {
     signedIn({ current_role_name: 'student', pg_firstname: '', pg_lastname: '', pg_email: null })
     const send = vi.fn(async (url: string) =>
       String(url).includes('/services/csrf/')
@@ -335,30 +203,13 @@ describe('first sign-in', () => {
     const wrapper = mountPage()
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('Complete your registration')
-    expect(wrapper.get('h2').text()).toBe('Guardian details')
-
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(wrapper.get('.error-message').text()).toBe("Enter your guardian's first name.")
-    expect(calls(send).filter((call) => call.method !== 'GET')).toEqual([])
-
-    await wrapper.get('#guardian-first-name').setValue('Taylor')
-    await wrapper.get('#guardian-last-name').setValue('Pupil')
-    await wrapper.get('#guardian-email').setValue('Taylor@Example.com')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    expect(wrapper.text()).not.toMatch(/guardian|step/i)
+    expect(wrapper.text()).toContain('Log out')
     await choosePassword(wrapper)
     await wrapper.get('[data-test="policies-agree"]').setValue(true)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    // Their guardian first (emailed the permission form), then the password,
-    // agreeing to the policies.
     expect(calls(send).filter((call) => call.method !== 'GET')).toEqual([
-      {
-        url: expect.stringContaining('/api/v1/users/me/guardian/'),
-        method: 'PUT',
-        body: { first_name: 'Taylor', last_name: 'Pupil', email: 'taylor@example.com' },
-      },
       {
         url: expect.stringContaining('/api/v1/set-password/'),
         method: 'POST',
@@ -366,35 +217,6 @@ describe('first sign-in', () => {
       },
     ])
     expect(router.replace).toHaveBeenCalledWith('/profile')
-  })
-
-  it("doesn't set the password when the guardian's details are refused", async () => {
-    signedIn({ current_role_name: 'student', pg_firstname: 'Taylor', pg_lastname: '', pg_email: '' })
-    const send = vi.fn(async (url: string) =>
-      String(url).includes('/services/csrf/')
-        ? json({ csrfToken: 'csrf' })
-        : json({
-            error: 'Enter your parent or guardian\'s email, not your own.', code: 'invalid', request_id: 'x',
-            fields: { email: ["Enter your parent or guardian's email, not your own."] },
-          }, 400),
-    )
-    vi.stubGlobal('fetch', send)
-    const wrapper = mountPage()
-    await flushPromises()
-    // What's on file already is filled in.
-    expect(wrapper.get('#guardian-first-name').element).toHaveProperty('value', 'Taylor')
-    await wrapper.get('#guardian-last-name').setValue('Pupil')
-    await wrapper.get('#guardian-email').setValue('pupil@example.com')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    await choosePassword(wrapper)
-    await wrapper.get('[data-test="policies-agree"]').setValue(true)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    // Back with their guardian, to change them.
-    expect(wrapper.get('h2').text()).toBe('Guardian details')
-    expect(wrapper.get('.error-message').text()).toBe("Enter your parent or guardian's email, not your own.")
-    expect(calls(send).some((call) => call.url.includes('/set-password/'))).toBe(false)
   })
 
   it('asks for the policies only of someone registered by others who has not agreed', () => {
@@ -411,21 +233,6 @@ describe('first sign-in', () => {
       expect(wrapper.find('[data-test="policies-agree"]').exists()).toBe(asked)
       // An admin is only setting a password; everyone else is completing their registration.
       expect(wrapper.get('h1').text()).toBe(user.current_role_name === 'admin' ? 'Set your password' : 'Complete your registration')
-      wrapper.unmount()
-    }
-  })
-
-  it('asks no one else for a guardian', () => {
-    for (const user of [
-      { current_role_name: 'student', pg_firstname: 'Taylor', pg_lastname: 'Pupil', pg_email: 't@example.com' },
-      { current_role_name: 'supervisor' },
-      { current_role_name: 'mentor' },
-    ]) {
-      setActivePinia(createPinia())
-      signedIn(user)
-      const wrapper = mountPage()
-      expect(wrapper.find('.guardian-fields').exists()).toBe(false)
-      expect(wrapper.text()).toContain('Log out')
       wrapper.unmount()
     }
   })
