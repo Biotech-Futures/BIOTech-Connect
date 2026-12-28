@@ -59,7 +59,7 @@ describe('supervisor student panel: pronouns', () => {
     await section.findAll('button').find((button) => button.text() === 'Edit')!.trigger('click')
     await flushPromises()
     // Their own words come back under Other.
-    expect(appSelectText(wrapper, '[data-test="student-sheet-pronouns"]')).toBe('Other')
+    expect(appSelectText(wrapper, '[data-test="student-sheet-pronouns"]')).toBe('I use a different term (please specify)')
     expect((wrapper.find('[data-test="student-sheet-pronouns-other"]').element as HTMLInputElement).value).toBe('Xe/xem')
 
     await wrapper.find('[data-test="student-sheet-pronouns-other"]').setValue('')

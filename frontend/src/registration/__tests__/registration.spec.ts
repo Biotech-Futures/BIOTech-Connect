@@ -18,7 +18,7 @@ import {
 import { buildRegistrationRequest } from '@/registration/registrationGateway'
 
 const studentCsv = () =>
-  `${registrationCsvTemplate()},,Alex,Morgan,alex.morgan@example.edu.au,Example Secondary College,10,Australia,NSW,,"Biomedical Innovations, AI & Robotics and Smart Systems",Taylor,Morgan,taylor.morgan@example.com\r\n`
+  `${registrationCsvTemplate()},,Alex,Morgan,alex.morgan@example.edu.au,Example Secondary College,10,Australia,NSW,"Biomedical Innovations, AI & Robotics and Smart Systems",Taylor,Morgan,taylor.morgan@example.com\r\n`
 
 describe('registration form factories', () => {
   it('does not assign the deferred grouping preference in the form or CSV template', () => {
@@ -29,9 +29,9 @@ describe('registration form factories', () => {
 
   it("leaves out the guardian's relationship, and ignores extra columns and the rows only they fill", () => {
     expect(registrationCsvTemplate()).toBe(
-      "Group,Group's Area(s) of Interest,First Name,Last Name,Email,School,Year Level,Country,State,Gender,Area(s) of Interest,Guardian First Name,Guardian Last Name,Guardian Email\r\n",
+      "Group,Group's Area(s) of Interest,First Name,Last Name,Email,School,Year Level,Country,State,Area(s) of Interest,Guardian First Name,Guardian Last Name,Guardian Email\r\n",
     )
-    const extra = `${CSV_HEADERS.join(',')},guardian_relationship,notes\r\n,,Alex,Morgan,alex@example.edu.au,Example Secondary College,10,Australia,NSW,,Biomedical Innovations,Taylor,Morgan,taylor@example.com,Parent,Keen\r\n,,,,,,,,,,,,,,,Just a note\r\n`
+    const extra = `${CSV_HEADERS.join(',')},guardian_relationship,notes\r\n,,Alex,Morgan,alex@example.edu.au,Example Secondary College,10,Australia,NSW,Biomedical Innovations,Taylor,Morgan,taylor@example.com,Parent,Keen\r\n,,,,,,,,,,,,,,Just a note\r\n`
     const result = parseRegistrationCsv(extra)
     expect(result.errors).toEqual([])
     expect(result.rows).toHaveLength(1)
@@ -297,7 +297,7 @@ describe('parseRegistrationCsv', () => {
   })
 
   it("takes the template's names, or the old ones, in any case", () => {
-    const row = ',,Alex,Morgan,alex@example.edu.au,Example Secondary College,10,Australia,NSW,,,,,'
+    const row = ',,Alex,Morgan,alex@example.edu.au,Example Secondary College,10,Australia,NSW,,,,'
     for (const headers of [
       CSV_HEADERS.map((header) => CSV_HEADER_LABELS[header]),
       [...CSV_HEADERS],
@@ -330,7 +330,7 @@ describe('parseRegistrationCsv', () => {
     expect(errors).toEqual([])
     expect(rows[0]).toMatchObject({
       category: 'valid',
-      values: { group: '', group_interests: '', gender: '', interests: 'Water & Energy Tech', guardian_email: 'pat@example.com' },
+      values: { group: '', group_interests: '', interests: 'Water & Energy Tech', guardian_email: 'pat@example.com' },
     })
   })
 })
@@ -345,7 +345,7 @@ describe("a spreadsheet's groups", () => {
           const row: Record<CsvHeader, string> = {
             group, group_interests: areas, first_name: 'Student', last_name: String.fromCharCode(65 + index),
             email: `student${index}@example.test`, school: 'High School', year_level: '10', country: 'Australia',
-            state: 'NSW', gender: '', interests: '', guardian_first_name: 'Pat', guardian_last_name: 'Lee',
+            state: 'NSW', interests: '', guardian_first_name: 'Pat', guardian_last_name: 'Lee',
             guardian_email: `pat${index}@family.test`, ...changes,
           }
           return CSV_HEADERS.map((header) => `"${row[header]}"`).join(',')
@@ -392,16 +392,6 @@ describe("a spreadsheet's groups", () => {
     // Their own are blanked, even ones that aren't options; not on their own.
     const rows = sheet(['Team A', water, { interests: space }], ['Team A', water, { interests: 'Knitting' }], ['', '', { interests: space }])
     expect(rows.map((row) => [row.category, row.values.interests])).toEqual([['valid', ''], ['valid', ''], ['valid', space]])
-  })
-
-  it('take a gender as it is typed, and say when it is their own term', () => {
-    const genders = ['', 'female', 'M', 'Non binary', 'prefer not to say', 'Agender', 'They use a different term (please specify)']
-    const rows = sheet(...genders.map((gender): [string, string, { gender: string }] => ['', '', { gender }]))
-    expect(rows.map((row) => row.category)).toEqual([
-      'valid', 'valid', 'valid', 'valid', 'valid', 'review-required', 'invalid',
-    ])
-    expect(rows[5]!.issues).toEqual(['Gender will be saved as “Agender”, in their own words.'])
-    expect(rows[6]!.fieldErrors!.gender).toBe('Enter the term they use.')
   })
 })
 

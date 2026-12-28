@@ -770,7 +770,6 @@ def build_user_dict(user: User, role_str: Optional[str] = None,
         "firstName": user.first_name,
         "lastName": user.last_name,
         "pronouns": user.pronouns,
-        "gender": user.gender,
         "profileImageUrl": profile_image_url(user),
         "policiesAgreedAt": _iso(user.policies_agreed_at),
         "email": user.email,
@@ -1105,7 +1104,6 @@ def query_users(page: int = 1, limit: int = 10, search: Optional[str] = None,
             "firstName": user.first_name,
             "lastName": user.last_name,
             "pronouns": user.pronouns,
-            "gender": user.gender,
             "profileImageUrl": profile_image_url(user),
             "policiesAgreedAt": _iso(user.policies_agreed_at),
             "email": user.email,
@@ -2016,15 +2014,6 @@ def update_user(user_id: int, input_data: Dict[str, Any], initiated_by=None) -> 
         if len(pronouns) > 100:
             return {"msg": "Pronouns must be 100 characters or fewer", "data": None}
         user.pronouns = pronouns
-    # Gender likewise, corrected for someone who asks.
-    if "gender" in input_data:
-        gender = input_data["gender"]
-        if gender is not None and not isinstance(gender, str):
-            return {"msg": "Gender is not valid", "data": None}
-        gender = (gender or "").strip()
-        if len(gender) > 100:
-            return {"msg": "Gender must be 100 characters or fewer", "data": None}
-        user.gender = gender
 
     try:
         with transaction.atomic():
@@ -2038,7 +2027,7 @@ def update_user(user_id: int, input_data: Dict[str, Any], initiated_by=None) -> 
                 user.admin_notes = (input_data["adminNotes"] or "").strip()
             elif "admin_notes" in input_data:
                 user.admin_notes = (input_data["admin_notes"] or "").strip()
-            if any(k in input_data for k in ["countryId", "stateId", "stateName", "firstName", "lastName", "pronouns", "gender", "email", "adminNotes", "admin_notes"]):
+            if any(k in input_data for k in ["countryId", "stateId", "stateName", "firstName", "lastName", "pronouns", "email", "adminNotes", "admin_notes"]):
                 user.save()
 
             if email_changed:

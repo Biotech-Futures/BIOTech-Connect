@@ -111,17 +111,17 @@ describe('Student profile', () => {
     wrapper.unmount()
   })
 
-  it('edits pronouns as registering offers them, bringing their own back under Other', async () => {
+  it('edits pronouns as registering offers them, bringing their own back', async () => {
     Object.assign(useAuthStore().user!, { pronouns: 'Xe/xem' })
     const wrapper = mount(ProfilePage)
     await flushPromises()
     await wrapper.get('[data-test="student-details-edit"]').trigger('click')
     await flushPromises()
 
-    expect(appSelectText(wrapper, '[data-test="student-pronouns-select"]')).toBe('Other')
+    expect(appSelectText(wrapper, '[data-test="student-pronouns-select"]')).toBe('I use a different term (please specify)')
     expect((wrapper.get('[data-test="student-pronouns-other"]').element as HTMLInputElement).value).toBe('Xe/xem')
     expect(await appSelectLabels(wrapper, '[data-test="student-pronouns-select"]')).toEqual([
-      'She/her', 'He/him', 'They/them', 'Other',
+      'She/her', 'He/him', 'They/them', 'I use a different term (please specify)', 'Prefer not to answer',
     ])
 
     await pickAppSelect(wrapper, '[data-test="student-pronouns-select"]', 'They/them')
@@ -133,13 +133,13 @@ describe('Student profile', () => {
     wrapper.unmount()
   })
 
-  it('asks for their pronouns when Other is left empty', async () => {
+  it('asks for their pronouns when their own are left empty', async () => {
     const wrapper = mount(ProfilePage)
     await flushPromises()
     await wrapper.get('[data-test="student-details-edit"]').trigger('click')
     await flushPromises()
 
-    await pickAppSelect(wrapper, '[data-test="student-pronouns-select"]', 'Other')
+    await pickAppSelect(wrapper, '[data-test="student-pronouns-select"]', 'I use a different term (please specify)')
     await wrapper.get('.student-edit-form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('Enter your pronouns.')

@@ -134,26 +134,17 @@ arrays. CSV source metadata supplies `fileName` and one unique, ordered
 `rowNumbers` entry for each included student. Optional guardian phone/relationship
 details, pronouns, grouping preference and personal interests are retained per student.
 
-### Pronouns, gender and a photo
+### Pronouns and a photo
 
 Asked of whoever is registering themselves: a student (a group's creator, not
-its other members), a mentor or a supervisor. A supervisor or an admin
-registering students is asked each one's gender too, but can leave it blank.
+its other members), a mentor or a supervisor.
 
-- **`pronouns`** is optional: `She/her`, `He/him`, `They/them`, or `Other` with
-  `pronounsOther`, which is what's saved then. A returning person keeps the
-  pronouns already saved when none are sent.
-- **`gender`** is needed, to report on who takes part (`apps/users/gender.py`):
-  `Man or male`, `Woman or female`, `Non-binary`, `Prefer not to answer`, or
-  `I use a different term (please specify)` with `genderOther`, which is what's
-  saved then. The question, its note and these are the Australian Bureau of
-  Statistics' standard question's, word for word (its "they" wording for a
-  student someone else registers). A teammate's is dropped. Anyone registered by
-  someone else is asked with their first password, where the page offers
-  pronouns and a photo too (`needsGender`, and `needs_gender` on `/users/me/`):
-  one their supervisor or an admin gave is filled in, to keep or correct
-  (`gender`, `gender_given`). Only admins see it: on
-  Admin > Users, and as a column and a filter in Admin > Views.
+- **`pronouns`** is needed (`apps/users/pronouns.py`): `She/her`, `He/him`,
+  `They/them`, `Prefer not to answer`, or `Other` (the page says "I use a
+  different term (please specify)") with `pronounsOther`, which is what's saved
+  then. Anyone registered by someone else is asked with their first password
+  (`needsPronouns`, and `needs_pronouns` on `/users/me/`), where the page offers a
+  photo too, unless their pronouns are already on file.
 - **`profilePhoto`** is optional: `{name, type, size}` of the attached file.
 
 Upload student details (`supervisor_csv`) can make groups: rows with the same
@@ -163,8 +154,8 @@ with the same **Group's Area(s) of Interest**. The page sends them as
 again, gives every student in one its areas (the page blanks
 their own), and makes each as Register a student
 group does. A blank Group registers a student on their own, with their own **Area(s)
-of Interest**. **Gender** is optional: a choice, or their own term. A file from
-an older template (no Group or Gender columns) is still taken.
+of Interest**. A file from
+an older template (no Group columns) is still taken.
 `RegistrationStudent.group` says which group a student registered in this way.
 
 Upload student details takes an .xlsx or a CSV. An .xlsx is
@@ -234,8 +225,7 @@ JSON in a multipart `request`, with the file as `mentor` (at most one).
       "company": "", "universityYear": "2", "fieldOfStudy": "Bioengineering",
       "interests": ["Biomedical Innovations"],
       "capacity": "3", "motivation": "...",
-      "pronouns": "", "pronounsOther": "",
-      "gender": "Prefer not to answer", "genderOther": "", "profilePhoto": null
+      "pronouns": "They/them", "pronounsOther": "", "profilePhoto": null
     }
   }
 }
@@ -254,7 +244,7 @@ JSON in a multipart `request`, with the file as `mentor` (at most one).
 | `interests` | At least one, at most 100 |
 | `capacity` | `1` to `5`; becomes the mentor's maximum number of groups |
 | `motivation` | Required, 150 words at most (split on spaces, as the form counts them) |
-| `pronouns`, `gender`, `profilePhoto` | See [Pronouns, gender and a photo](#pronouns-gender-and-a-photo) |
+| `pronouns`, `profilePhoto` | See [Pronouns and a photo](#pronouns-and-a-photo) |
 | `availability` | Optional weekly slots `{weekday: "0"-"6" (Monday is 0), start, end}` as `HH:MM`; the form no longer sends them, but they're saved when given |
 
 Unknown fields are refused, including `weeklyHours`, `background` and
@@ -317,8 +307,7 @@ year's, as a returning mentor's does.
     "supervisor": {
       "firstName": "Sam", "lastName": "Teacher", "email": "sam.teacher@example.com",
       "school": "Example High", "relationship": "teacher", "country": "Australia", "state": "NSW",
-      "pronouns": "She/her", "pronounsOther": "",
-      "gender": "Woman or female", "genderOther": "", "profilePhoto": null
+      "pronouns": "She/her", "pronounsOther": "", "profilePhoto": null
     }
   },
   "policiesAgreed": true
@@ -333,7 +322,7 @@ year's, as a returning mentor's does.
 | `relationship` | `teacher` or `parent` |
 | `country` | Required |
 | `state` | Required when the country is Australia |
-| `pronouns`, `gender`, `profilePhoto` | See [Pronouns, gender and a photo](#pronouns-gender-and-a-photo) |
+| `pronouns`, `profilePhoto` | See [Pronouns and a photo](#pronouns-and-a-photo) |
 
 Unknown fields are refused, and each error comes back on its own field
 (`supervisor.<field>`). A supervisor is saved in one transaction:

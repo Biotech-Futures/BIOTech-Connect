@@ -33,12 +33,12 @@ from apps.groups.models import (
 from apps.groups.services import sync_supervisor_memberships_for_student
 from apps.resources.models import RoleAssignmentHistory
 from apps.submissions.services import current_cohort
-from .gender import gender_errors, gender_of
 from .models import (
     AreasOfInterest, KnownUniversity, RegistrationInvitation, RegistrationStudent, RegistrationSubmission, RegistrationWindow,
     StudentProfile, StudentSupervisor, SupervisorProfile, User, UserInterest,
 )
 from .profile_images import save_profile_image, validate_profile_image
+from .pronouns import pronouns_errors, pronouns_of
 from .registration_code import HEADER as CODE_HEADER, EmailCodeNeeded, closed_while_confirming, confirm_email, send_code
 from .returning import restart_guardian_permission, returning_student
 from .serializers import (
@@ -119,12 +119,9 @@ class StudentInput(StrictInput):
     interests = serializers.ListField(child=serializers.CharField(max_length=255), max_length=100, default=list)
     guardian = GuardianInput(default=dict)
     guardianDeferred = StrictBooleanField(default=False)
+    # Needed from a student registering themselves (apps.users.pronouns).
     pronouns = serializers.CharField(max_length=100, allow_blank=True, default="")
     pronounsOther = serializers.CharField(max_length=100, allow_blank=True, default="")
-    # Needed from a student registering themselves. A supervisor or an admin may
-    # give their student's; a teammate's is dropped (apps.users.gender).
-    gender = serializers.CharField(max_length=100, allow_blank=True, default="")
-    genderOther = serializers.CharField(max_length=100, allow_blank=True, default="")
     profilePhoto = PhotoMetadataInput(allow_null=True, default=None)
     groupingPreference = serializers.ChoiceField(choices=["", "school_only", "cross_school"], default="")
     overrides = serializers.DictField(child=StrictBooleanField(), default=dict)
@@ -165,14 +162,8 @@ class StudentInput(StrictInput):
                     errors["guardian.relationshipOther"] = "Enter the guardian's relationship."
             if data["country"].casefold() == "australia" and not data["state"]:
                 errors["state"] = "Choose your state or territory."
-        if data["pronouns"] == "Other" and not data["pronounsOther"]:
-            errors["pronounsOther"] = "Enter your pronouns."
-        if self.context.get("registrant"):
-            errors.update(gender_errors(data))
-        elif self.context.get("supervised"):
-            errors.update(gender_errors(data, own=False))
-        else:
-            data["gender"] = data["genderOther"] = ""
+        if self.context.get("registrant") or data["pronouns"]:
+            errors.update(pronouns_errors(data))
         if errors:
             raise serializers.ValidationError(errors)
         data["email"] = data["email"].lower()
@@ -333,8 +324,6 @@ class IntakeInput(StrictInput):
                 "registrant": (
                     not self.context.get("legacy") and journey not in SUPERVISOR_JOURNEYS and index == 0
                 ),
-                # Registered by their supervisor or an admin.
-                "supervised": journey in SUPERVISOR_JOURNEYS,
                 "guardian_optional": journey in SUPERVISOR_JOURNEYS or (journey == "student_team" and index > 0),
                 "group": journey in GROUP_JOURNEYS,
             })
@@ -634,8 +623,7 @@ class SubmissionLookups:
 def save_student(student, supervisor, now, *, registered_by, lookups=None):
     lookups = lookups or SubmissionLookups()
     country, state = lookups.place(student)
-    pronouns = student["pronounsOther"] if student["pronouns"] == "Other" else student["pronouns"]
-    gender = gender_of(student)
+    pronouns = pronouns_of(student)
     # A student back for a later year gets their account back, with this
     # form's details (apps.users.returning); anyone else gets a new one.
     user = returning_student(student["email"])
@@ -643,18 +631,15 @@ def save_student(student, supervisor, now, *, registered_by, lookups=None):
     if returning:
         user.first_name, user.last_name = student["firstName"], student["lastName"]
         user.country, user.state = country, state
-        # Pronouns are optional: theirs stay unless some are sent. Their own
-        # answer on gender stays over one someone else gives.
+        # Registered by someone else, who isn't asked for them, theirs stay.
         user.pronouns = pronouns or user.pronouns
-        own = registered_by == StudentProfile.RegisteredBy.SELF
-        user.gender = (gender or user.gender) if own else (user.gender or gender)
         user.activate(save=False)
         user.save()
     else:
         # Active as soon as they're registered: a student is never Pending.
         user = User.objects.create_user(
             email=student["email"], first_name=student["firstName"], last_name=student["lastName"],
-            country=country, state=state, pronouns=pronouns, gender=gender,
+            country=country, state=state, pronouns=pronouns,
             account_status=User.AccountStatus.ACTIVE, is_active=True, activated_at=now,
         )
     RoleAssignmentHistory.objects.create(

@@ -399,7 +399,6 @@ describe('HTTP registration gateway', () => {
       values: {
         group: '',
         group_interests: '',
-        gender: '',
         first_name: 'Alex',
         last_name: 'Student',
         email: `csv${index}@example.test`,

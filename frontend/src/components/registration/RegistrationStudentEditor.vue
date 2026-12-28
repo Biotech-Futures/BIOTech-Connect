@@ -112,17 +112,6 @@
         />
       </div>
 
-      <!-- A supervisor's or an admin's to answer, if they know. -->
-      <div v-if="askGender" class="student-editor__grid">
-        <GenderFields
-          :id="safePrefix"
-          v-model:gender="student.gender"
-          v-model:gender-other="student.genderOther"
-          :errors="{ gender: fieldError('gender'), genderOther: fieldError('genderOther') }"
-          theirs
-        />
-      </div>
-
       <RegistrationInterestSelector
         v-if="showInterests"
         :id="fieldId('interests')"
@@ -137,8 +126,6 @@
         v-if="registrant"
         v-model:pronouns="student.pronouns"
         v-model:pronouns-other="student.pronounsOther"
-        v-model:gender="student.gender"
-        v-model:gender-other="student.genderOther"
         :prefix="prefix"
         :errors="errors"
         :preview-url="previewUrl"
@@ -199,7 +186,6 @@ import { computed, watch } from 'vue'
 import AppSelect, { type AppSelectOption } from '@/components/AppSelect.vue'
 import EmailBoxError from '@/components/registration/EmailBoxError.vue'
 import EmailCheckNote from '@/components/registration/EmailCheckNote.vue'
-import GenderFields from '@/components/registration/GenderFields.vue'
 import RegistrationInterestSelector from '@/components/registration/RegistrationInterestSelector.vue'
 import RegistrationProfileExtras from '@/components/registration/RegistrationProfileExtras.vue'
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
@@ -229,10 +215,8 @@ const props = withDefaults(
     /** The student is the one registering, so an account they already have is
      *  theirs to sign in to instead; not so for one registered by someone else. */
     ownEmail?: boolean
-    /** Their profile step asks for their pronouns, gender and photo too. */
+    /** Their profile step asks for their pronouns and photo too. */
     registrant?: boolean
-    /** Asks who registers them for their gender, under their country and state. */
-    askGender?: boolean
     previewUrl?: string
   }>(),
   {
@@ -243,7 +227,6 @@ const props = withDefaults(
     emailState: undefined,
     ownEmail: false,
     registrant: false,
-    askGender: false,
     previewUrl: '',
   },
 )

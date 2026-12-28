@@ -97,17 +97,14 @@ class ReturningStudentTests(RegistrationSetup, TestCase):
             [current_cohort() - 1, current_cohort()],
         )
 
-    def test_their_pronouns_stay_when_the_form_sends_none(self):
-        # They're optional on the registration page.
+    def test_the_forms_pronouns_replace_last_years(self):
         user, _ = _last_years_student(pronouns="she/her")
-        student = self.body["payload"]["students"][0]
-        student.update(pronouns="", pronounsOther="")
 
         response = self.submit()
 
         self.assertEqual(response.status_code, 201, response.data)
         user.refresh_from_db()
-        self.assertEqual(user.pronouns, "she/her")
+        self.assertEqual(user.pronouns, "they/them")
 
     def test_last_years_form_no_longer_counts_once_theyre_back(self):
         from apps.management.models import ChallengeYear

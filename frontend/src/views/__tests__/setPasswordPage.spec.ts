@@ -229,12 +229,12 @@ describe('from a registration email', () => {
     expect(wrapper.find('#new-password').exists()).toBe(true)
   })
 
-  it('asks their gender when it is not on file, and sends it with their password', async () => {
+  it('asks their pronouns when they are not on file, and sends them with their password', async () => {
     const send = vi.fn(async (url: string, init?: RequestInit) => {
       if (!String(url).includes('/registration/password/')) return json({ id: 7, must_change_password: false })
       return init?.method === 'POST'
         ? json({ signedIn: true, csrfToken: 'rotated' })
-        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsGender: true })
+        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsPronouns: true })
     })
     vi.stubGlobal('fetch', send)
     const wrapper = opened()
@@ -244,38 +244,15 @@ describe('from a registration email', () => {
     await choosePassword(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.text()).toContain('Choose an answer.')
+    expect(wrapper.text()).toContain('Choose your pronouns.')
     expect(posts()).toEqual([])
 
-    await pickAppSelect(wrapper, '#set-password-gender', 'Non-binary')
     await pickAppSelect(wrapper, '#set-password-pronouns', 'They/them')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(posts()).toHaveLength(1)
-    expect(posts()[0]!.body).toMatchObject({
-      password: 'a-good-password', gender: 'Non-binary', pronouns: 'They/them',
-    })
+    expect(posts()[0]!.body).toMatchObject({ password: 'a-good-password', pronouns: 'They/them' })
     expect(router.replace).toHaveBeenCalledWith('/profile')
-  })
-
-  it('fills in the gender their supervisor gave, to keep or correct', async () => {
-    const send = vi.fn(async (url: string, init?: RequestInit) => {
-      if (!String(url).includes('/registration/password/')) return json({ id: 7, must_change_password: false })
-      return init?.method === 'POST'
-        ? json({ signedIn: true, csrfToken: 'rotated' })
-        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsGender: true, gender: 'Agender' })
-    })
-    vi.stubGlobal('fetch', send)
-    const wrapper = opened()
-    await flushPromises()
-    expect(wrapper.get<HTMLInputElement>('#set-password-genderOther').element.value).toBe('Agender')
-    await choosePassword(wrapper)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    const post = calls(send).find((call) => call.method === 'POST')
-    expect(post!.body).toMatchObject({
-      gender: 'I use a different term (please specify)', genderOther: 'Agender',
-    })
   })
 
   it.each([
@@ -294,7 +271,7 @@ describe('from a registration email', () => {
       if (!path.includes('/registration/password/')) return json({ id: 7, csrfToken: 'csrf' })
       return init?.method === 'POST'
         ? json({ signedIn: true, csrfToken: 'rotated' })
-        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsGender: true })
+        : json({ needsGuardian: false, guardian: null, needsPolicies: false, needsPronouns: true })
     }))
     const wrapper = opened()
     await flushPromises()
@@ -304,7 +281,7 @@ describe('from a registration email', () => {
     expect(wrapper.get('.photo-field__preview img').attributes('src')).toBe('blob:chosen')
 
     await choosePassword(wrapper)
-    await pickAppSelect(wrapper, '#set-password-gender', 'Prefer not to answer')
+    await pickAppSelect(wrapper, '#set-password-pronouns', 'Prefer not to answer')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 

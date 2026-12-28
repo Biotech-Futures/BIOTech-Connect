@@ -27,7 +27,7 @@ const submitForm = async (page: { vm: unknown; get: (selector: string) => { trig
 }
 
 const studentCsv = () =>
-  `${registrationCsvTemplate()},,Alex,Morgan,alex@example.test,High School,10,Australia,NSW,,Biomedical Innovations,Taylor,Morgan,taylor@example.test,Parent,,\r\n`
+  `${registrationCsvTemplate()},,Alex,Morgan,alex@example.test,High School,10,Australia,NSW,Biomedical Innovations,Taylor,Morgan,taylor@example.test,Parent,,\r\n`
 
 type PageSetup = {
   currentStep: number
@@ -106,7 +106,7 @@ const prepareStudent = async (wrapper: VueWrapper) => {
     country: 'Australia',
     state: 'NSW',
     interests: ['Biomedical Innovations'],
-    gender: 'Non-binary',
+    pronouns: 'They/them',
   })
   Object.assign(setup.forms.studentIndividual.student.guardian, {
     firstName: 'Taylor',
@@ -143,7 +143,7 @@ const prepareMentor = async (wrapper: VueWrapper) => {
     wwccNumber: 'WWC0012345E',
     indigenous: 'no',
     languages: ['English'],
-    gender: 'Prefer not to answer',
+    pronouns: 'Prefer not to answer',
   })
   await wrapper.vm.$nextTick()
   // Signed on Review, as the box there would.
@@ -243,8 +243,8 @@ describe('registration gateway UI integration', () => {
         source: { method: 'student_individual' },
       },
     })
-    // Their gender, with the pronouns and photo they didn't give.
-    expect(JSON.parse(serialized).payload.students[0]).toMatchObject({ pronouns: '', gender: 'Non-binary', profilePhoto: null })
+    // Their pronouns, with the photo they didn't give.
+    expect(JSON.parse(serialized).payload.students[0]).toMatchObject({ pronouns: 'They/them', pronounsOther: '', profilePhoto: null })
     wrapper.unmount()
   })
 

@@ -43,7 +43,7 @@
             {{
               onGuardianStep
                 ? "Add your parent or guardian's details. We'll email them the permission form."
-                : needsGender
+                : needsPronouns
                   ? 'Create a password for your account, and tell us a little about you.'
                   : 'Create a password for your account.'
             }}
@@ -146,16 +146,13 @@
               </ul>
 
               <!-- Registered by someone else, who isn't asked for these: their
-                   pronouns, gender and photo, as the registration form asks. -->
+                   pronouns and photo, as the registration form asks. -->
               <RegistrationProfileExtras
-                v-if="needsGender"
+                v-if="needsPronouns"
                 v-model:pronouns="aboutYou.pronouns"
                 v-model:pronouns-other="aboutYou.pronounsOther"
-                v-model:gender="aboutYou.gender"
-                v-model:gender-other="aboutYou.genderOther"
                 class="about-you"
                 prefix="set-password"
-                uploaded-when="set your password"
                 :errors="aboutProblems"
                 :preview-url="photoPreview"
                 @photo-selected="choosePhoto"
@@ -229,11 +226,10 @@ import {
 } from '@/registration/registrationPassword'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorFromUnknown, logApiError } from '@/utils/apiError'
-import { genderDraft, genderErrors } from '@/utils/gender'
 import { landingPath } from '@/utils/landing'
 import { takeReturnTo } from '@/utils/postLoginRedirect'
 import { isProfilePhoto, PROFILE_PHOTO_PROBLEM, saveOwnPhoto } from '@/utils/profilePhoto'
-import { pronounDraft } from '@/utils/pronouns'
+import { pronounErrors } from '@/utils/pronouns'
 
 const props = withDefaults(
   defineProps<{
@@ -275,7 +271,7 @@ const checkingLink = ref(Boolean(linkToken))
 const linkError = ref('')
 const linkNeedsGuardian = ref(false)
 const linkNeedsPolicies = ref(false)
-const linkNeedsGender = ref(false)
+const linkNeedsPronouns = ref(false)
 
 // A student someone else registered (a supervisor, a teammate or an admin)
 // without all their guardian's details: they give them here too, whether
@@ -314,22 +310,12 @@ const policiesAgreed = ref(false)
 const policiesError = ref('')
 const POLICIES_NEEDED = 'Agree to the BIOTech Futures policies to continue.'
 
-// Their gender, pronouns and photo, likewise: the form doesn't need someone
-// else's. The server says who (needs_gender). Only gender is needed.
-const needsGender = computed(() =>
-  props.registration ? linkNeedsGender.value : auth.user?.needs_gender === true,
+// Their pronouns, and a photo if they like, likewise: the form doesn't ask for
+// someone else's. The server says who (needs_pronouns).
+const needsPronouns = computed(() =>
+  props.registration ? linkNeedsPronouns.value : auth.user?.needs_pronouns === true,
 )
-// One their supervisor or an admin gave is filled in, to keep or correct.
-function givenGender(gender: string | undefined) {
-  const { choice, other } = genderDraft(gender)
-  return { gender: choice ?? '', genderOther: other }
-}
-const onFile = pronounDraft(auth.user?.pronouns)
-const aboutYou = reactive<AboutYouAnswers>({
-  pronouns: onFile.choice ?? '',
-  pronounsOther: onFile.other,
-  ...givenGender(auth.user?.gender_given),
-})
+const aboutYou = reactive<AboutYouAnswers>({ pronouns: '', pronounsOther: '' })
 // What's wrong with them, by box (RegistrationProfileExtras names them so).
 const aboutProblems = ref<Record<string, string>>({})
 const setAboutProblems = (problems: Record<string, string>) => {
@@ -338,14 +324,11 @@ const setAboutProblems = (problems: Record<string, string>) => {
   )
   return Object.keys(problems).length > 0
 }
-const aboutYouToSend = () => (needsGender.value ? { ...aboutYou } : undefined)
+const aboutYouToSend = () => (needsPronouns.value ? { ...aboutYou } : undefined)
 
 function validateAboutYou() {
-  if (!needsGender.value) return true
-  return !setAboutProblems({
-    ...genderErrors(aboutYou),
-    ...(aboutYou.pronouns === 'Other' && !aboutYou.pronounsOther.trim() ? { pronounsOther: 'Enter your pronouns.' } : {}),
-  })
+  if (!needsPronouns.value) return true
+  return !setAboutProblems(pronounErrors(aboutYou))
 }
 
 // Their answers refused by the server: said by their boxes.
@@ -534,8 +517,7 @@ async function checkLink() {
     const check = await checkRegistrationPassword(linkToken)
     linkNeedsGuardian.value = check.needsGuardian
     linkNeedsPolicies.value = check.needsPolicies
-    linkNeedsGender.value = check.needsGender
-    Object.assign(aboutYou, givenGender(check.gender))
+    linkNeedsPronouns.value = check.needsPronouns
     if (check.guardian) Object.assign(guardian, check.guardian)
     return true
   } catch (error) {

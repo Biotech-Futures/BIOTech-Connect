@@ -50,6 +50,10 @@ def batch(journey, count=None, *, offset=0):
             partial=journey == "student_team" and index > 0, grouped=grouped,
         ) for index in range(count)
     ]
+    if journey != "student_individual":
+        # Asked only of the one registering themselves (apps.users.pronouns).
+        for other in students[1 if journey == "student_team" else 0:]:
+            other["pronouns"] = ""
     payload = {"students": students, "source": {"method": journey}}
     if journey in {"student_individual", "student_team"}:
         original = request_body()["payload"]

@@ -20,7 +20,7 @@ const exampleLines = CSV_EXAMPLE_ROWS.map((row) =>
 )
 const exampleLine = exampleLines.join('\r\n')
 const studentLine =
-  ',,Sam,Lee,sam.lee@example.test,Example High,10,Australia,NSW,,Biomedical Innovations,Pat,Lee,pat.lee@example.test'
+  ',,Sam,Lee,sam.lee@example.test,Example High,10,Australia,NSW,Biomedical Innovations,Pat,Lee,pat.lee@example.test'
 
 let posted: Array<{ url: string; body: string }> = []
 let templateAnswer: Response | null = null
@@ -119,7 +119,7 @@ describe('the example row', () => {
 describe("a spreadsheet's groups on the page", () => {
   type Row = { values: { group: string; group_interests: string; interests: string }; category: string }
   const line = (name: string, group: string, areas: string) =>
-    `${group},"${areas}",${name},Lee,${name.toLowerCase()}@example.test,High School,10,Australia,NSW,,Water & Energy Tech,,,`
+    `${group},"${areas}",${name},Lee,${name.toLowerCase()}@example.test,High School,10,Australia,NSW,Water & Energy Tech,,,`
   const edit = async (wrapper: VueWrapper, row: number) => {
     await wrapper.get(`#csv-edit-${row}`).trigger('click')
     await flushPromises()
@@ -171,7 +171,7 @@ describe('Download example template', () => {
     expect(JSON.parse(posted[0]!.body)).toEqual({
       header: [
         'Group', "Group's Area(s) of Interest", 'First Name', 'Last Name', 'Email', 'School', 'Year Level', 'Country',
-        'State', 'Gender', 'Area(s) of Interest',
+        'State', 'Area(s) of Interest',
         'Guardian First Name', 'Guardian Last Name', 'Guardian Email',
       ],
       examples: CSV_EXAMPLE_ROWS.map((row) => CSV_HEADERS.map((header) => row[header])),

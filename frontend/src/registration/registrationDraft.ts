@@ -13,8 +13,9 @@ const KEY = 'biotech.registration.draft'
 // 4: a group's Support step gone (its guardian on Your profile, its
 // supervisor on Group). 6: a mentor's hours a week, relevant background and
 // how they'd mentor gone (the server refuses them). 7: a supervisor's own
-// registration. 8: pronouns and a profile photo gone. 9: both back, with gender.
-const VERSION = 9
+// registration. 8: pronouns and a profile photo gone. 9: both back, with
+// gender. 10: gender gone (the server refuses it).
+const VERSION = 10
 
 export type RegistrationDraft = {
   version: number

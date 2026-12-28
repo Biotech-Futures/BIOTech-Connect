@@ -25,7 +25,6 @@
       :prefix="prefix"
       section="full"
       :show-interests="!row.values.group.trim()"
-      ask-gender
       :errors="studentErrors"
       allow-guardian-defer
       :email-state="emailState"
@@ -40,7 +39,6 @@ import { computed, ref, watch } from 'vue'
 import RegistrationInterestSelector from './RegistrationInterestSelector.vue'
 import RegistrationStudentEditor from './RegistrationStudentEditor.vue'
 import RegistrationTextField from './RegistrationTextField.vue'
-import { GENDER_OTHER, genderFromText } from '@/utils/gender'
 import {
   createStudent,
   interestOption,
@@ -79,7 +77,6 @@ const FIELDS: Record<CsvHeader, string> = {
   year_level: 'yearLevel',
   country: 'country',
   state: 'state',
-  gender: 'gender',
   interests: 'interests',
   guardian_first_name: 'guardian.firstName',
   guardian_last_name: 'guardian.lastName',
@@ -93,11 +90,8 @@ const prefix = computed(() => `csv-row-${props.row.rowNumber}`)
 // guardian columns is filled in.
 const fromRow = (values: CsvRow['values']): StudentDetails => {
   const student = createStudent({ deferGuardian: true })
-  const { gender, genderOther } = genderFromText(values.gender)
   return {
     ...student,
-    gender,
-    genderOther,
     firstName: values.first_name,
     lastName: values.last_name,
     email: values.email,
@@ -170,8 +164,6 @@ watch(
       year_level: edited.yearLevel,
       country: edited.country,
       state: edited.state,
-      // Their own term, or the choice to type one while it's still empty.
-      gender: edited.gender === GENDER_OTHER ? edited.genderOther.trim() || GENDER_OTHER : edited.gender,
       interests: edited.interests.join(', '),
       guardian_first_name: guardian.firstName,
       guardian_last_name: guardian.lastName,

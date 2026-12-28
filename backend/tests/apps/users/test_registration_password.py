@@ -176,11 +176,11 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
     def check(self, token):
         return self.client.get(PASSWORD, {"token": token})
 
-    # Asked with it, as no one answers for a student they register (apps.users.gender).
-    GENDER = {"gender": "Prefer not to answer"}
+    # Asked with it, as no one answers for a student they register (apps.users.pronouns).
+    PRONOUNS = {"pronouns": "Prefer not to answer"}
 
     def set_password(self, token, guardian=None, *, agreed=True):
-        body = {"token": token, "password": "a-good-password", **self.GENDER}
+        body = {"token": token, "password": "a-good-password", **self.PRONOUNS}
         if guardian is not None:
             body["guardian"] = guardian
         if agreed:
@@ -214,7 +214,7 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
         self.assertFalse(student.has_usable_password())
 
         response = client.post(
-            "/api/v1/set-password/", {"password": "a-good-password", "policiesAgreed": True, **self.GENDER}, format="json",
+            "/api/v1/set-password/", {"password": "a-good-password", "policiesAgreed": True, **self.PRONOUNS}, format="json",
         )
         self.assertEqual(response.status_code, 200, response.data)
         student.refresh_from_db()

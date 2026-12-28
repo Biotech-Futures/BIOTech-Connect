@@ -347,23 +347,6 @@
             maxlength="100"
           />
         </label>
-        <div class="admin-users-detail__item">
-          <label class="admin-users-detail__label" for="admin-student-gender">Gender</label>
-          <AppSelect
-            size="large"
-            id="admin-student-gender"
-            v-model="form.genderChoice"
-            class="admin-users-detail__input app-input"
-            :options="GENDER_SELECT_OPTIONS"
-            :placeholder="PRONOUN_PLACEHOLDER"
-            clearable
-            :searchable="false"
-          />
-        </div>
-        <label v-if="form.genderChoice === GENDER_OTHER" class="admin-users-detail__item">
-          <span class="admin-users-detail__label">The term they use</span>
-          <input v-model="form.genderOther" class="admin-users-detail__input app-input" maxlength="100" />
-        </label>
         <p v-if="saveError" class="admin-users-detail__save-error" role="alert">{{ saveError }}</p>
         <div class="admin-users-detail__actions">
           <button type="button" class="btn btn-outline btn-sm" :disabled="saving" @click="cancelEdit">Cancel</button>
@@ -390,10 +373,6 @@
         <div class="admin-users-detail__item" data-test="admin-student-pronouns">
           <dt>Pronouns</dt>
           <dd>{{ user.pronouns || '—' }}</dd>
-        </div>
-        <div class="admin-users-detail__item" data-test="admin-student-gender">
-          <dt>Gender</dt>
-          <dd>{{ user.gender || '—' }}</dd>
         </div>
       </dl>
     </section>
@@ -649,23 +628,6 @@
           <input v-model="form.pronounsOther" class="admin-users-detail__input app-input" maxlength="100" />
         </label>
         <div class="admin-users-detail__item">
-          <label class="admin-users-detail__label" for="admin-mentor-gender">Gender</label>
-          <AppSelect
-            size="large"
-            id="admin-mentor-gender"
-            v-model="form.genderChoice"
-            class="admin-users-detail__input app-input"
-            :options="GENDER_SELECT_OPTIONS"
-            :placeholder="PRONOUN_PLACEHOLDER"
-            clearable
-            :searchable="false"
-          />
-        </div>
-        <label v-if="form.genderChoice === GENDER_OTHER" class="admin-users-detail__item">
-          <span class="admin-users-detail__label">The term they use</span>
-          <input v-model="form.genderOther" class="admin-users-detail__input app-input" maxlength="100" />
-        </label>
-        <div class="admin-users-detail__item">
           <label class="admin-users-detail__label" for="admin-mentor-background">Background</label>
           <AppSelect
             id="admin-mentor-background"
@@ -733,10 +695,6 @@
         <div class="admin-users-detail__item" data-test="admin-mentor-pronouns">
           <dt>Pronouns</dt>
           <dd>{{ user.pronouns || '—' }}</dd>
-        </div>
-        <div class="admin-users-detail__item" data-test="admin-mentor-gender">
-          <dt>Gender</dt>
-          <dd>{{ user.gender || '—' }}</dd>
         </div>
         <div class="admin-users-detail__item">
           <dt>Background</dt>
@@ -1005,23 +963,6 @@
           <span class="admin-users-detail__label">Their pronouns</span>
           <input v-model="form.pronounsOther" class="admin-users-detail__input app-input" maxlength="100" />
         </label>
-        <div class="admin-users-detail__item">
-          <label class="admin-users-detail__label" for="admin-supervisor-gender">Gender</label>
-          <AppSelect
-            size="large"
-            id="admin-supervisor-gender"
-            v-model="form.genderChoice"
-            class="admin-users-detail__input app-input"
-            :options="GENDER_SELECT_OPTIONS"
-            :placeholder="PRONOUN_PLACEHOLDER"
-            clearable
-            :searchable="false"
-          />
-        </div>
-        <label v-if="form.genderChoice === GENDER_OTHER" class="admin-users-detail__item">
-          <span class="admin-users-detail__label">The term they use</span>
-          <input v-model="form.genderOther" class="admin-users-detail__input app-input" maxlength="100" />
-        </label>
         <p v-if="saveError" class="admin-users-detail__save-error" role="alert">{{ saveError }}</p>
         <div class="admin-users-detail__actions">
           <button type="button" class="btn btn-outline btn-sm" :disabled="saving" @click="cancelEdit">Cancel</button>
@@ -1040,10 +981,6 @@
         <div class="admin-users-detail__item" data-test="admin-supervisor-pronouns">
           <dt>Pronouns</dt>
           <dd>{{ user.pronouns || '—' }}</dd>
-        </div>
-        <div class="admin-users-detail__item" data-test="admin-supervisor-gender">
-          <dt>Gender</dt>
-          <dd>{{ user.gender || '—' }}</dd>
         </div>
       </dl>
     </section>
@@ -1258,7 +1195,6 @@ import {
   wordCount,
   type MentorSlot
 } from '@/utils/mentorForm'
-import { GENDER_OTHER, GENDER_SELECT_OPTIONS, genderDraft, genderToSave } from '@/utils/gender'
 import { PRONOUN_PLACEHOLDER, PRONOUN_SELECT_OPTIONS, pronounDraft, pronounsToSave } from '@/utils/pronouns'
 import { PROFILE_PHOTO_ACCEPT, PROFILE_PHOTO_PROBLEM, isProfilePhoto } from '@/utils/profilePhoto'
 
@@ -1378,8 +1314,6 @@ const blankForm = () => ({
   interests: [] as string[],
   pronounsChoice: '' as AppSelectOption['value'],
   pronounsOther: '',
-  genderChoice: '' as AppSelectOption['value'],
-  genderOther: '',
   guardianFirstName: '',
   guardianLastName: '',
   guardianEmail: '',
@@ -1425,8 +1359,6 @@ const startEdit = (part: Part) => {
     // Their own words, not a listed choice, come back under Other.
     pronounsChoice: pronounDraft(user.pronouns).choice,
     pronounsOther: pronounDraft(user.pronouns).other,
-    genderChoice: genderDraft(user.gender).choice,
-    genderOther: genderDraft(user.gender).other,
     // A placeholder guardian (the student's own name) is no guardian at all.
     guardianFirstName: guardian.value.name ? user.guardianFirstName || '' : '',
     guardianLastName: guardian.value.name ? user.guardianLastName || '' : '',
@@ -1558,11 +1490,7 @@ const payloadFor = (part: Part): Record<string, unknown> | string => {
     const pronouns = pronounsToSave({ choice: String(form.pronounsChoice ?? ''), other: form.pronounsOther })
     if (pronouns === null) return 'Enter their pronouns.'
     const details: Record<string, unknown> = { firstName: form.firstName, lastName: form.lastName, pronouns }
-    if (part === 'supervisorDetails') {
-      const gender = genderChange()
-      if (gender === null) return GENDER_NEEDED
-      Object.assign(details, { supervisorSchoolName: form.supervisorSchoolName }, gender)
-    }
+    if (part === 'supervisorDetails') details.supervisorSchoolName = form.supervisorSchoolName
     return details
   }
   if (part === 'details') {
@@ -1570,16 +1498,13 @@ const payloadFor = (part: Part): Record<string, unknown> | string => {
     if (!form.interests.length) return 'Choose at least one interest.'
     const pronouns = pronounsToSave({ choice: String(form.pronounsChoice ?? ''), other: form.pronounsOther })
     if (pronouns === null) return 'Enter their pronouns.'
-    const gender = genderChange()
-    if (gender === null) return GENDER_NEEDED
     return {
       firstName: form.firstName,
       lastName: form.lastName,
       schoolName: form.schoolName,
       yearLevel: form.yearLevel,
       interests: form.interests,
-      pronouns,
-      ...gender
+      pronouns
     }
   }
   const payload: Record<string, unknown> = {}
@@ -1929,15 +1854,6 @@ const mentorInterestOptions = computed(() => [
 ])
 
 
-// Their gender, when it was changed: none sent leaves it as it is. Null when
-// their own term is chosen with none typed.
-const GENDER_NEEDED = 'Enter the term they use for their gender.'
-const genderChange = (): { gender?: string } | null => {
-  const gender = genderToSave({ choice: String(form.genderChoice ?? ''), other: form.genderOther })
-  if (gender === null) return null
-  return gender === (props.user?.gender ?? '') ? {} : { gender }
-}
-
 // Any of it may be left blank, as when an admin adds a mentor; only what's
 // given wrong is refused.
 const mentorDetailsPayload = (): Record<string, unknown> | string => {
@@ -1945,14 +1861,11 @@ const mentorDetailsPayload = (): Record<string, unknown> | string => {
   const industry = background === 'industry'
   const pronouns = pronounsToSave({ choice: String(form.pronounsChoice ?? ''), other: form.pronounsOther })
   if (pronouns === null) return 'Enter their pronouns.'
-  const gender = genderChange()
-  if (gender === null) return GENDER_NEEDED
   // What the background doesn't ask for is cleared, as registering does.
   return {
     firstName: form.firstName,
     lastName: form.lastName,
     pronouns,
-    ...gender,
     mentorBackground: background,
     mentorCompany: industry ? form.mentorCompany : '',
     mentorInstitution: industry ? '' : form.mentorInstitution,

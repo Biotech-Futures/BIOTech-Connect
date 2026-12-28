@@ -68,10 +68,8 @@ export interface RegistrationPasswordCheck {
   guardian: RegistrationGuardian | null
   /** Registered by others: they agree to the BIOTech Futures policies here. */
   needsPolicies: boolean
-  /** Registered by others: they give their gender here. */
-  needsGender: boolean
-  /** What who registered them gave, to keep or correct; '' for none. */
-  gender: string
+  /** Registered by others: they give their pronouns here. */
+  needsPronouns: boolean
 }
 
 /** Whether the token still works, and whether they give their guardian too. */
@@ -83,13 +81,12 @@ export async function checkRegistrationPassword(token: string): Promise<Registra
     needsGuardian: data?.needsGuardian === true,
     guardian: data?.guardian ?? null,
     needsPolicies: data?.needsPolicies === true,
-    needsGender: data?.needsGender === true,
-    gender: typeof data?.gender === 'string' ? data.gender : '',
+    needsPronouns: data?.needsPronouns === true,
   }
 }
 
 /** Set their password (with their guardian, agreeing to the policies, and
- *  their gender and pronouns, when asked): whether they're signed in by it. */
+ *  their pronouns, when asked): whether they're signed in by it. */
 export async function setRegistrationPassword(
   token: string,
   password: string,

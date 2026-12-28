@@ -1,7 +1,7 @@
 """A supervisor (a teacher, usually) registering on the public registration
 page (``journey: "supervisor"``): their contact details, their school, whether
-they're a teacher or a parent, where they are, their gender
-(``apps.users.gender``), and their pronouns and a profile photo (both optional).
+they're a teacher or a parent, where they are, their pronouns
+(``apps.users.pronouns``) and a profile photo (optional).
 
 As a mentor registers (``apps.users.mentor_registration``), but active at once:
 an account with the supervisor role and a supervisor profile, which signs in
@@ -31,11 +31,11 @@ from apps.common.storage import get_profile_image_storage
 from apps.groups.services import sync_supervisor_memberships
 from apps.resources.models import RoleAssignmentHistory
 
-from .gender import gender_errors, gender_of
 from .models import (
     RegistrationStudent, RegistrationSubmission, StudentProfile, StudentSupervisor, SupervisorProfile, User,
 )
 from .profile_images import save_profile_image
+from .pronouns import pronouns_errors, pronouns_of
 from .returning import returning_self_supervisor
 from .registration_code import closed_while_confirming, confirm_email
 from .registration_intake import (
@@ -73,8 +73,6 @@ class SupervisorInput(StrictInput):
     state = serializers.CharField(max_length=255, allow_blank=True, default="")
     pronouns = serializers.CharField(max_length=100, allow_blank=True, default="")
     pronounsOther = serializers.CharField(max_length=100, allow_blank=True, default="")
-    gender = serializers.CharField(max_length=100, allow_blank=True, default="")
-    genderOther = serializers.CharField(max_length=100, allow_blank=True, default="")
     profilePhoto = PhotoMetadataInput(allow_null=True, default=None)
     overrides = serializers.DictField(child=StrictBooleanField(), default=dict)
 
@@ -91,9 +89,7 @@ class SupervisorInput(StrictInput):
         errors = {}
         if data["country"].casefold() == "australia" and not data["state"]:
             errors["state"] = "Choose your state or territory."
-        if data["pronouns"] == "Other" and not data["pronounsOther"]:
-            errors["pronounsOther"] = "Enter your pronouns."
-        errors.update(gender_errors(data))
+        errors.update(pronouns_errors(data))
         if errors:
             raise serializers.ValidationError(errors)
         data["email"] = data["email"].lower()
@@ -117,12 +113,12 @@ def save_supervisor(supervisor: dict, now, *, returning: User | None = None) -> 
     deactivated by Start new year) gets their account back, active again,
     with this form's details in place of last year's, as a mentor does."""
     country, state = resolve_location(supervisor)
-    pronouns = supervisor["pronounsOther"] if supervisor["pronouns"] == "Other" else supervisor["pronouns"]
+    pronouns = pronouns_of(supervisor)
     role = get_role_by_name(ROLE_SUPERVISOR)
     if returning is None:
         user = User.objects.create_user(
             email=supervisor["email"], first_name=supervisor["firstName"], last_name=supervisor["lastName"],
-            country=country, state=state, pronouns=pronouns, gender=gender_of(supervisor),
+            country=country, state=state, pronouns=pronouns,
             account_status=User.AccountStatus.ACTIVE, is_active=True, activated_at=now,
         )
         RoleAssignmentHistory.objects.create(user=user, role=role, valid_from=now, valid_to=None)
@@ -131,9 +127,7 @@ def save_supervisor(supervisor: dict, now, *, returning: User | None = None) -> 
     user = returning
     user.first_name, user.last_name = supervisor["firstName"], supervisor["lastName"]
     user.country, user.state = country, state
-    # Pronouns are optional: theirs stay unless some are sent.
-    user.pronouns = pronouns or user.pronouns
-    user.gender = gender_of(supervisor)
+    user.pronouns = pronouns
     user.activate(save=False)
     user.save()
     # Their supervisor role, unless they still hold it.

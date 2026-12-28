@@ -491,7 +491,7 @@
                           {{ groupCodeCopied ? 'Copied' : 'Copy' }}
                         </button>
                       </div>
-                      <p>It's held for you until the challenge starts.</p>
+                      <p>Your teammates can use it once you have finished registering.</p>
                     </template>
                     <p v-else>
                       {{
@@ -645,7 +645,6 @@
                     v-model:student="forms.supervisorIndividual.student"
                     prefix="supervisorIndividual.student"
                     section="full"
-                    ask-gender
                     :show-interests="false"
                     :errors="errors"
                     :school-suggestions="supervisedSchoolsBesides(forms.supervisorIndividual.student, [])"
@@ -743,7 +742,6 @@
                     v-model:student="forms.supervisorGroup.students[index]"
                     :prefix="`supervisorGroup.students.${index}`"
                     section="full"
-                    ask-gender
                     :show-interests="false"
                     :errors="errors"
                     :school-suggestions="supervisedSchoolsBesides(forms.supervisorGroup.students[index], forms.supervisorGroup.students)"
@@ -791,7 +789,7 @@
                   <p>
                     If <code>Country</code> is Australia, <code>State</code> is mandatory.<br />
                     Otherwise <code>State</code> is optional.<br />
-                    <code>Gender</code>, <code>Area(s) of Interest</code>, <code>Guardian First Name</code>,
+                    <code>Area(s) of Interest</code>, <code>Guardian First Name</code>,
                     <code>Guardian Last Name</code> and <code>Guardian Email</code> are optional.<br />
                     Extra columns and rows are ignored.
                   </p>
@@ -1111,8 +1109,6 @@
                 <RegistrationProfileExtras
                   v-model:pronouns="forms.mentor.pronouns"
                   v-model:pronouns-other="forms.mentor.pronounsOther"
-                  v-model:gender="forms.mentor.gender"
-                  v-model:gender-other="forms.mentor.genderOther"
                   prefix="mentor"
                   :errors="errors"
                   :preview-url="photoPreviews['mentor']"
@@ -1327,8 +1323,6 @@
                 v-if="currentStep === 1"
                 v-model:pronouns="forms.supervisor.pronouns"
                 v-model:pronouns-other="forms.supervisor.pronounsOther"
-                v-model:gender="forms.supervisor.gender"
-                v-model:gender-other="forms.supervisor.genderOther"
                 class="supervisor-extras"
                 prefix="supervisor"
                 :errors="errors"
@@ -1551,7 +1545,7 @@ import { fetchRegistrationSupervisors, type RegistrationSupervisor } from '@/uti
 import RegistrationStudentEditor from '@/components/registration/RegistrationStudentEditor.vue'
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
 import RegistrationProfileExtras from '@/components/registration/RegistrationProfileExtras.vue'
-import { GENDER_OTHER, genderErrors } from '@/utils/gender'
+import { pronounErrors } from '@/utils/pronouns'
 import { isProfilePhoto, PROFILE_PHOTO_PROBLEM } from '@/utils/profilePhoto'
 import SignaturePad from '@/components/consent/SignaturePad.vue'
 import { POLICIES_URL, SUPPORT_EMAIL } from '@/constants/brand'
@@ -1850,7 +1844,7 @@ const journeyOptions: JourneyOption[] = [
         description: 'Tell BIOTech how to identify and contact you.',
       },
       {
-        label: 'Affiliation',
+        label: 'Affiliation & profile',
         title: 'Your current affiliation',
         description: 'The questions adapt to university, academic, or industry backgrounds.',
       },
@@ -2654,7 +2648,6 @@ const csvRequestPaths: Record<CsvHeader, string> = {
   year_level: 'yearLevel',
   country: 'country',
   state: 'state',
-  gender: 'gender',
   interests: 'interests',
   guardian_first_name: 'guardian.firstName',
   guardian_last_name: 'guardian.lastName',
@@ -2714,12 +2707,9 @@ const reviewSections = computed<ReviewSection[]>(() =>
     : journeyReviewSections.value,
 )
 
-// Their gender, and their pronouns if they gave them.
-const aboutYouRows = (about: AboutYou) => {
-  const pronouns = about.pronouns === 'Other' ? about.pronounsOther.trim() : about.pronouns
-  const gender = about.gender === GENDER_OTHER ? about.genderOther.trim() : about.gender
-  return [{ label: 'Gender', value: gender }, ...(pronouns ? [{ label: 'Pronouns', value: pronouns }] : [])]
-}
+const aboutYouRows = (about: AboutYou) => [
+  { label: 'Pronouns', value: about.pronouns === 'Other' ? about.pronounsOther.trim() : about.pronouns },
+]
 
 const journeyReviewSections = computed<ReviewSection[]>(() => {
   switch (journey.value) {
@@ -3039,11 +3029,9 @@ const csvReviewSections = (): ReviewSection[] => {
   ]
 }
 
-// Someone registering themselves: their gender, and their pronouns only when
-// they chose to type their own.
+// Someone registering themselves: their pronouns.
 const validateAboutYou = (about: AboutYou, prefix: string) => {
-  if (about.pronouns === 'Other') requireValue(`${prefix}.pronounsOther`, about.pronounsOther, 'Enter your pronouns.')
-  for (const [field, message] of Object.entries(genderErrors(about))) clientErrors[`${prefix}.${field}`] = message
+  for (const [field, message] of Object.entries(pronounErrors(about))) clientErrors[`${prefix}.${field}`] = message
 }
 
 // A guardian is their name and email, as on the Guardian Details form.
@@ -3059,9 +3047,6 @@ const validateGuardian = (student: StudentDetails, prefix: string, canDefer = tr
 const validateStudentFull = (student: StudentDetails, prefix: string) => {
   validateStudentIdentity(student, prefix)
   validateStudentProfile(student, prefix)
-  // Their gender can be left out, but not half answered.
-  if (student.gender === GENDER_OTHER && !student.genderOther.trim())
-    clientErrors[`${prefix}.genderOther`] = 'Enter the term they use.'
   validateGuardian(student, prefix)
 }
 
@@ -5227,7 +5212,7 @@ dd {
   gap: 32px;
 }
 
-/* A supervisor's gender, pronouns and photo, below their school and where it is. */
+/* A supervisor's pronouns and photo, below their school and where it is. */
 .supervisor-extras {
   margin-top: 30px;
 }

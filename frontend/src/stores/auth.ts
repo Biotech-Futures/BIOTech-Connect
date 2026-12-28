@@ -35,10 +35,8 @@ interface User {
   pg_email?: string | null
   /** When they agreed to the BIOTech Futures policies; null until they have. */
   policies_agreed_at?: string | null
-  /** Their gender's asked for with a first password. */
-  needs_gender?: boolean
-  /** What who registered them gave for it, only while it's asked for. */
-  gender_given?: string
+  /** Their pronouns are asked for with a first password. */
+  needs_pronouns?: boolean
   year_lvl?: string | null
   school_name?: string | null
   join_perm?: boolean | null
@@ -321,7 +319,7 @@ export const useAuthStore = defineStore('auth', {
 
     /** ``policiesAgreed``: someone registered by others, agreeing to the
      *  BIOTech Futures policies with it (the server asks them to), and
-     *  ``aboutYou`` their gender and pronouns, asked likewise. */
+     *  ``aboutYou`` their pronouns, asked likewise. */
     async setInitialPassword(password: string, policiesAgreed = false, aboutYou?: AboutYouAnswers) {
       const csrfReady = await ensureCsrfCookie(API_BASE_URL)
       if (!csrfReady) {
