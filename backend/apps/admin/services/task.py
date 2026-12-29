@@ -7,12 +7,15 @@ from apps.common.rbac import is_admin
 from apps.tasks.models import Task, TaskStatus, TaskType, CreatorRole
 from apps.tasks.permissions import resolve_creator_role
 
+from .past_years import archived_in, past_years
 
-def _admin_visible_tasks(requesting_user):
-    """Tasks visible to an admin — gated on AdminScope, not is_staff/is_superuser."""
+
+def _admin_visible_tasks(requesting_user, year: Optional[int] = None):
+    """Tasks visible to an admin — gated on AdminScope, not is_staff/is_superuser.
+    With ``year``, that earlier challenge year's."""
     if not is_admin(requesting_user):
         return Task.objects.none()
-    return Task.objects.active()
+    return Task.objects.active() if year is None else archived_in(Task, year)
 
 
 # Type definitions
@@ -78,6 +81,7 @@ def list_admin_tasks(
     sort_by: str = "createdAt",
     sort_order: str = "desc",
     search: Optional[str] = None,
+    year: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     List tasks visible to the requesting admin with optional type filter.
@@ -88,9 +92,10 @@ def list_admin_tasks(
         limit: Items per page
         task_type: Optional filter — "group" or "individual"
         search: Optional text matched against the name and description
+        year: Optional earlier challenge year, for the tasks archived from it
 
     Returns:
-        Dictionary with tasks list and pagination info
+        Dictionary with tasks list and pagination info, and the earlier years to look back at
     """
     sort_map = {
         "completed": ["completed", "id"],
@@ -106,7 +111,7 @@ def list_admin_tasks(
         order_by = [f"-{field}" if field != "id" else field for field in order_by]
 
     qs = (
-        _admin_visible_tasks(requesting_user)
+        _admin_visible_tasks(requesting_user, year)
         .select_related("created_by")
         .order_by(*order_by)
     )
@@ -128,6 +133,7 @@ def list_admin_tasks(
             "page": page,
             "limit": limit,
             "has_more": has_more,
+            "past_years": past_years(Task),
         },
     }
 

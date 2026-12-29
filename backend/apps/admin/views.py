@@ -1412,6 +1412,7 @@ class AdminTaskListCreateView(APIView):
             sort_by=request.query_params.get("sortBy", "createdAt"),
             sort_order=request.query_params.get("sortOrder", "desc"),
             search=(request.query_params.get("search") or "").strip() or None,
+            year=query.validated_data["year"],
         )
         return Response(result)
 
@@ -1479,6 +1480,7 @@ class AdminRoleTaskListCreateView(APIView):
             limit=query.validated_data["limit"],
             sort_by=request.query_params.get("sortBy", "createdAt"),
             sort_order=request.query_params.get("sortOrder", "desc"),
+            year=query.validated_data["year"],
         )
         return Response(result)
 

@@ -14,6 +14,8 @@ class AdminTaskListQuerySerializer(serializers.Serializer):
     page = serializers.IntegerField(min_value=1, max_value=2_147_483_647, default=1)
     # Covers the 10000 the frontend sends for an "All entries" page size.
     limit = serializers.IntegerField(min_value=1, max_value=10_000, default=10)
+    # An earlier challenge year's, archived by Start new year; without it, this year's.
+    year = serializers.IntegerField(min_value=2000, max_value=9999, default=None)
 
 
 class AdminTaskToggleSerializer(serializers.Serializer):

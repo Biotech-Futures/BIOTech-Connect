@@ -12,6 +12,28 @@
 
     <div class="admin-role-tasks__main">
       <div class="admin-role-tasks__table-toolbar">
+        <AppSelect
+          v-if="isPast"
+          v-model="pastYear"
+          class="admin-role-tasks__past-year app-input"
+          :options="pastYearOptions"
+          :disabled="loading"
+          aria-label="Challenge year"
+          data-test="past-tasks-year"
+          @change="reloadFromFirstPage"
+        />
+        <button
+          v-if="pastYears.length"
+          type="button"
+          class="btn btn-outline"
+          :class="{ 'btn-outline--white': isPast }"
+          data-test="past-tasks"
+          :disabled="loading || saving || taskActionBusy"
+          @click="togglePast"
+        >
+          <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+          <span>{{ isPast ? 'This Year' : 'Past Years' }}</span>
+        </button>
         <button type="button" class="btn btn-primary" :disabled="loading || saving || taskActionBusy" @click="openCreate">
           <i class="fas fa-plus" aria-hidden="true"></i>
           <span>Add Role Task</span>
@@ -36,11 +58,11 @@
       </BulkActionsBar>
 
       <AdminDataTable
-        :columns="columns"
+        :columns="isPast ? pastColumns : columns"
         :rows="tableRows"
         row-key="id"
         :loading="loading"
-        selectable
+        :selectable="!isPast"
         :selected="selectedIds"
         :sort-state="sortState"
         :show-pagination="true"
@@ -72,7 +94,8 @@
         </template>
 
         <template #cell-progress="{ row }">
-          <span class="admin-role-tasks__progress" :title="progressTitle(toRoleTask(row))">
+          <span v-if="isPast">{{ toRoleTask(row).completed_count }} completed</span>
+          <span v-else class="admin-role-tasks__progress" :title="progressTitle(toRoleTask(row))">
             {{ toRoleTask(row).completed_count }}/{{ toRoleTask(row).holder_count }}
           </span>
         </template>
@@ -143,6 +166,7 @@ import AdminDataTable, {
   type AdminColumn,
   type SortState
 } from '@/components/admin/AdminDataTable.vue'
+import AppSelect from '@/components/AppSelect.vue'
 import BulkActionsBar from '@/components/admin/BulkActionsBar.vue'
 import ConfirmDialog from '@/components/admin/ConfirmDialog.vue'
 import AdminRoleTaskFormSheet from '@/components/admin/tasks/AdminRoleTaskFormSheet.vue'
@@ -157,6 +181,7 @@ import {
   type CreateAdminRoleTaskPayload,
   type UpdateAdminRoleTaskPayload
 } from '@/utils/adminAPI'
+import { usePastYear } from '@/composables/admin/usePastYear'
 import { logApiError } from '@/utils/apiError'
 import { formatShortDate } from '@/utils/date'
 
@@ -171,6 +196,7 @@ const columns: AdminColumn[] = [
   { key: 'progress', label: 'Progress', align: 'center' },
   { key: 'actions', label: 'Actions', align: 'right' }
 ]
+const pastColumns = columns.filter(({ key }) => key !== 'actions')
 
 const roleTasks = ref<AdminRoleTask[]>([])
 const totalCount = ref(0)
@@ -208,6 +234,12 @@ const bulkDeleteMessage = computed(() =>
   `Delete ${selectedIds.value.length} selected role task${selectedIds.value.length === 1 ? '' : 's'}? This cannot be undone.`
 )
 
+// Looking back at an earlier challenge year's, to look at only.
+const { pastYear, pastYears, pastYearOptions, isPast, yearParam, togglePast } = usePastYear(() => {
+  clearSelection()
+  reloadFromFirstPage()
+})
+
 const toRoleTask = (row: Record<string, unknown>) => row as unknown as AdminRoleTask
 
 const normalizeRoles = (data: unknown): RoleOption[] => {
@@ -243,8 +275,10 @@ const load = async () => {
       page: page.value,
       limit: limit.value,
       sortBy: sortState.value.key as AdminRoleTaskSortBy,
-      sortOrder: sortState.value.direction
+      sortOrder: sortState.value.direction,
+      year: yearParam.value
     })
+    pastYears.value = data.past_years ?? []
     roleTasks.value = data.items
     totalCount.value = data.total
     if (selectedIds.value.length) {
@@ -332,7 +366,9 @@ const onFormSave = async (payload: CreateAdminRoleTaskPayload | UpdateAdminRoleT
     }
     formOpen.value = false
     editingRoleTask.value = null
-    await load()
+    // One added while looking back is this year's.
+    if (isPast.value) togglePast()
+    else await load()
   } catch (saveError) {
     logApiError('admin.role-tasks.save', saveError)
     formError.value = saveError instanceof Error ? saveError.message : 'Role task could not be saved.'
@@ -471,6 +507,10 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+}
+
+.admin-role-tasks__past-year {
+  width: 7rem;
 }
 
 .admin-role-tasks__table-toolbar {

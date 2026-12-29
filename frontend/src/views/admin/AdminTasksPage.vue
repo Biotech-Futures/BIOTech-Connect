@@ -51,6 +51,7 @@
         v-model:search="searchInput"
         search-placeholder="Name or description"
         two-line-rows
+        :selectable="!isPast"
         empty-message="No tasks found."
         :action-columns="2"
         @update:selected="onSelectedChange"
@@ -71,8 +72,32 @@
               @change="onTaskTypeChange"
             />
           </div>
+          <div v-if="isPast" class="table-filter-field">
+            <label class="table-filter-label" for="task-year-filter">Year</label>
+            <AppSelect
+              id="task-year-filter"
+              v-model="pastYear"
+              class="table-filter"
+              :options="pastYearOptions"
+              :disabled="loading"
+              data-test="past-tasks-year"
+              @change="reloadFromFirstPage"
+            />
+          </div>
         </template>
         <template #search-side>
+          <button
+            v-if="pastYears.length"
+            type="button"
+            class="btn btn-outline admin-tasks__add"
+            :class="{ 'btn-outline--white': isPast }"
+            data-test="past-tasks"
+            :disabled="loading || saving || taskActionBusy"
+            @click="togglePast"
+          >
+            <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+            <span>{{ isPast ? 'This Year' : 'Past Years' }}</span>
+          </button>
           <button
             type="button"
             class="btn btn-primary admin-tasks__add"
@@ -113,7 +138,7 @@
         </template>
 
         <!-- Edit | Delete, each in its own column. -->
-        <template #actions="{ row, column }">
+        <template v-if="!isPast" #actions="{ row, column }">
           <button
             v-if="column === 0"
             type="button"
@@ -197,6 +222,7 @@ import {
   type CreateAdminTaskPayload,
   type UpdateAdminTaskPayload
 } from '@/utils/adminAPI'
+import { usePastYear } from '@/composables/admin/usePastYear'
 import { logApiError } from '@/utils/apiError'
 import { DATA_TABLE_TWO_LINE_ROW_HEIGHT, fitPageSize, serverPageLimit } from '@/utils/dataTable'
 import { formatShortDate } from '@/utils/date'
@@ -269,6 +295,12 @@ const bulkDeleteMessage = computed(() =>
   `Delete ${selectedIds.value.length} selected task${selectedIds.value.length === 1 ? '' : 's'}? This cannot be undone.`
 )
 
+// Looking back at an earlier challenge year's, to look at only.
+const { pastYear, pastYears, pastYearOptions, isPast, yearParam, togglePast } = usePastYear(() => {
+  clearSelection()
+  reloadFromFirstPage()
+})
+
 const toTask = (row: Record<string, unknown>) => row as unknown as AdminTask
 
 const load = async () => {
@@ -281,8 +313,10 @@ const load = async () => {
       task_type: taskTypeFilter.value === 'all' ? undefined : taskTypeFilter.value,
       search: searchInput.value.trim() || undefined,
       sortBy: sortState.value.key as AdminTaskSortBy,
-      sortOrder: sortState.value.direction
+      sortOrder: sortState.value.direction,
+      year: yearParam.value
     })
+    pastYears.value = data.past_years ?? []
     tasks.value = data.items
     totalCount.value = data.total
     if (selectedIds.value.length) {
@@ -377,7 +411,9 @@ const saveTask = async (payload: CreateAdminTaskPayload | UpdateAdminTaskPayload
     }
     formOpen.value = false
     editingTask.value = null
-    await load()
+    // One added while looking back is this year's.
+    if (isPast.value) togglePast()
+    else await load()
   } catch (saveError) {
     logApiError('admin.tasks.save', saveError)
     formError.value = saveError instanceof Error ? saveError.message : 'Task could not be saved.'

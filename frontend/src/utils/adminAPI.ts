@@ -1773,9 +1773,13 @@ export interface AdminTaskListParams {
   search?: string
   sortBy?: AdminTaskSortBy
   sortOrder?: 'asc' | 'desc'
+  /** An earlier challenge year's, archived by Start new year. */
+  year?: number
 }
 
 export interface AdminTaskListData {
+  /** The earlier challenge years with any, newest first. */
+  past_years?: number[]
   items: AdminTask[]
   total: number
   page: number
@@ -1863,9 +1867,13 @@ export interface AdminRoleTaskListParams {
   limit?: number
   sortBy?: AdminRoleTaskSortBy
   sortOrder?: 'asc' | 'desc'
+  /** An earlier challenge year's, archived by Start new year. */
+  year?: number
 }
 
 export interface AdminRoleTaskListData {
+  /** The earlier challenge years with any, newest first. */
+  past_years?: number[]
   items: AdminRoleTask[]
   total: number
   page: number

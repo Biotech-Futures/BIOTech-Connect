@@ -27,6 +27,7 @@
             v-if="pastYears.length"
             type="button"
             class="btn btn-outline"
+            :class="{ 'btn-outline--white': pastYear !== null }"
             data-test="past-announcements"
             @click="togglePast"
           >

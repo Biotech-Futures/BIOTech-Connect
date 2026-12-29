@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import AdminRoleTasksPage from '@/views/admin/AdminRoleTasksPage.vue'
+import { pickAppSelect } from '@/__tests__/appSelect'
 
 const baseRoleTask = {
   id: 3,
@@ -26,6 +27,7 @@ const fetchMockFor = (
     roleRecipientCount?: number
     failDeleteIds?: number[]
     roles?: { id: number; roleName: string }[]
+    pastYears?: number[]
   } = {}
 ) =>
   vi.fn().mockImplementation((url: string, init?: RequestInit) => {
@@ -54,10 +56,13 @@ const fetchMockFor = (
       }
     } else if (path.includes('/api/v1/admin/role-task/') && method === 'PATCH') {
       payload = { msg: 'Role task updated successfully', data: buildRoleTask({ id: 3, name: 'Updated' }) }
+    } else if (new URL(path, 'http://x').searchParams.has('year')) {
+      const year = Number(new URL(path, 'http://x').searchParams.get('year'))
+      payload = { msg: 'ok', data: { items: [buildRoleTask({ id: year, name: `From ${year}` })], total: 1, page: 1, limit: 25, has_more: false, past_years: options.pastYears } }
     } else if (path.includes('/api/v1/admin/role-task/')) {
       payload = {
         msg: 'Role tasks retrieved successfully',
-        data: { items: roleTasks, total, page: 1, limit: 25, has_more: false }
+        data: { items: roleTasks, total, page: 1, limit: 25, has_more: false, past_years: options.pastYears }
       }
     } else if (path.includes('/api/v1/admin/event/meta/roles/')) {
       payload = {
@@ -102,6 +107,41 @@ afterEach(() => {
 })
 
 describe('AdminRoleTasksPage', () => {
+  it("looks back at a past year's, to look at only", async () => {
+    vi.stubGlobal('fetch', fetchMockFor([buildRoleTask({ name: 'From now' })], 1, { pastYears: [2026, 2025] }))
+    wrapper = mountPage()
+    await flushPromises()
+    const page = wrapper
+    const button = page.get('[data-test="past-tasks"]')
+    expect(button.text()).toBe('Past Years')
+    expect(page.find('[data-test="past-tasks-year"]').exists()).toBe(false)
+
+    await button.trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('From 2026')
+    expect(page.text()).not.toContain('From now')
+    expect(buttonByText(page, 'Edit')).toBeUndefined()
+    expect(buttonByText(page, 'Delete')).toBeUndefined()
+    expect(page.find('input[type="checkbox"]').exists()).toBe(false)
+
+    await pickAppSelect(page, '[data-test="past-tasks-year"]', '2025')
+    await flushPromises()
+    expect(page.text()).toContain('From 2025')
+
+    expect(page.get('[data-test="past-tasks"]').text()).toBe('This Year')
+    await page.get('[data-test="past-tasks"]').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('From now')
+    expect(buttonByText(page, 'Edit')).toBeDefined()
+  })
+
+  it('has no Past Years before a new year has started', async () => {
+    vi.stubGlobal('fetch', fetchMockFor([buildRoleTask()]))
+    wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-test="past-tasks"]').exists()).toBe(false)
+  })
+
   it('offers each role name once when role metadata contains duplicates', async () => {
     vi.stubGlobal('fetch', fetchMockFor([], 0, {
       roles: [
