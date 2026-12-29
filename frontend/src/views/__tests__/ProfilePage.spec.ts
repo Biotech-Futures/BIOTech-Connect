@@ -267,6 +267,25 @@ describe('Supervisor profile', () => {
   })
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
+  it.each([['parent', 'Parent'], ['teacher', 'Teacher'], ['', 'Not provided']])(
+    'shows what they registered as: "%s"',
+    async (relationship, shown) => {
+      Object.assign(useAuthStore().user!, { supervisor_relationship: relationship })
+      const wrapper = mount(ProfilePage)
+      await flushPromises()
+      expect(wrapper.get('[data-test="supervisor-relationship"] .profile-field-value').text()).toBe(shown)
+      wrapper.unmount()
+    },
+  )
+
+  it('shows Supervisor Details with nothing given and no students yet', async () => {
+    Object.assign(useAuthStore().user!, { supervisor_school_name: null, supervisor_relationship: '', supervised_students: [] })
+    const wrapper = mount(ProfilePage)
+    await flushPromises()
+    expect(wrapper.findAll('.profile-section-title').map((title) => title.text())).toContain('Supervisor Details')
+    wrapper.unmount()
+  })
+
   it('shows their pronouns after their school, and edits them with their name', async () => {
     const wrapper = mount(ProfilePage)
     await flushPromises()

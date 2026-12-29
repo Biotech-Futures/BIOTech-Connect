@@ -602,6 +602,10 @@
             <span class="profile-field-label">School:</span>
             <span class="profile-field-value">{{ user.supervisor.schoolName }}</span>
           </div>
+          <div class="profile-field" data-test="supervisor-relationship">
+            <span class="profile-field-label">Teacher or parent:</span>
+            <span class="profile-field-value">{{ user.supervisor.relationship }}</span>
+          </div>
           <div class="profile-field" data-test="supervisor-pronouns">
             <span class="profile-field-label">Pronouns:</span>
             <span class="profile-field-value">{{ user.supervisor.pronouns }}</span>
@@ -651,7 +655,9 @@
              names, not links. -->
         <div v-if="auth.isSupervisor" class="profile-section" data-test="supervisor-groups">
           <h3 class="profile-section-title">Groups</h3>
-          <p v-if="groupsStore.error" class="profile-note">Your groups could not be loaded.</p>
+          <!-- The server refuses the list too while the pages are hidden. -->
+          <p v-if="groupsStore.error && !groupPagesShown" class="profile-note">Your groups will show here once the challenge starts.</p>
+          <p v-else-if="groupsStore.error" class="profile-note">Your groups could not be loaded.</p>
           <p v-else-if="!groupsStore.loaded" class="profile-note">Loading your groups…</p>
           <ul v-else-if="groupsStore.sorted.length" class="profile-group-list">
             <li v-for="group in groupsStore.sorted" :key="group.id">
@@ -687,6 +693,7 @@ import AppSelect from '@/components/AppSelect.vue'
 import AppTimePicker from '@/components/AppTimePicker.vue'
 import MentorCapacityPills from '@/components/MentorCapacityPills.vue'
 import { PRONOUN_PLACEHOLDER, PRONOUN_SELECT_OPTIONS as pronounSelectOptions, pronounDraft, pronounsToSave } from '@/utils/pronouns'
+import { supervisorRelationshipLabel } from '@/utils/supervisorRelationship'
 import {
   MAX_SLOTS,
   MENTOR_BACKGROUNDS,
@@ -1427,9 +1434,6 @@ const user = computed(() => {
   const interests = listOrEmpty(source?.interests)
   const supervisorEmail = valueOrFallback(source?.supervisor_email, unsetLabel)
   const supervisorEmailAddress = String(source?.supervisor_email || '').trim()
-  // Not shown (My Students lists them), but a supervisor with students still
-  // gets the Supervisor Details section.
-  const supervisedCount = Array.isArray(source?.supervised_students) ? source.supervised_students.length : 0
   const hasStudentDetails = roleKey === 'student'
   const consentReceived = source?.join_perm === true
   const guardianName = `${source?.pg_firstname || ''} ${source?.pg_lastname || ''}`.trim()
@@ -1438,7 +1442,6 @@ const user = computed(() => {
   // As their admin panel shows them: an old typed background as the list's choice it means.
   const mentorDetails = source?.mentor_details || {}
   const mentorBackground = mentorBackgroundCode(mentorDetails.mentorBackground)
-  const hasSupervisorDetails = roleKey === 'supervisor' && ([source?.supervisor_school_name].some(Boolean) || supervisedCount > 0)
 
 
   return {
@@ -1507,8 +1510,9 @@ const user = computed(() => {
       pronouns: valueOrFallback(source?.pronouns, unsetLabel)
     },
     supervisor: {
-      hasDetails: hasSupervisorDetails,
+      hasDetails: roleKey === 'supervisor',
       schoolName: valueOrFallback(source?.supervisor_school_name),
+      relationship: valueOrFallback(supervisorRelationshipLabel(source?.supervisor_relationship)),
       pronouns: valueOrFallback(source?.pronouns, unsetLabel)
     }
   }

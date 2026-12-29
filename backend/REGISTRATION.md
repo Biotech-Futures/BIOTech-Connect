@@ -338,7 +338,8 @@ Unknown fields are refused, and each error comes back on its own field
   admin activates it, and they sign in as anyone does to register their
   students;
 - the `supervisor` role from now, with **no end date**;
-- a supervisor profile holding the school, their pronouns on their account,
+- a supervisor profile holding the school and teacher or parent (shown on
+  their Profile and in Admin > Users), their pronouns on their account,
   and their photo, if they gave one;
 - teacher or parent kept on their registration as `supervisor_mode` (`school`
   or `parent`), as a student's nominated supervisor's is;

@@ -2,8 +2,15 @@ from django.conf import settings
 from django.db import models
 
 class SupervisorProfile(models.Model):
+    class Relationship(models.TextChoices):
+        TEACHER = "teacher", "Teacher"
+        PARENT = "parent", "Parent"
+
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, primary_key=True)
     school_name = models.CharField(max_length=255, null=True, blank=True)
+    # Whether they're a teacher or a parent, as they answer registering
+    # themselves; blank for one a student named or an admin added.
+    relationship = models.CharField(max_length=16, choices=Relationship.choices, blank=True, default="")
     # The supervisor's own order for their groups on My Groups, as group ids.
     # Groups not in it follow, by name.
     group_order = models.JSONField(default=list, blank=True)

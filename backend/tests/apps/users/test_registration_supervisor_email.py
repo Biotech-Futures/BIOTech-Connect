@@ -110,7 +110,8 @@ class ReturningSupervisorTests(RegistrationSetup, TestCase):
         self.assertEqual((user.first_name, user.last_name), ("Sam", "Teacher"))
         self.assertEqual(user.account_status, User.AccountStatus.ACTIVE)
         self.assertTrue(user.is_active)
-        self.assertEqual(SupervisorProfile.objects.get(user=user).school_name, "New School")
+        profile = SupervisorProfile.objects.get(user=user)
+        self.assertEqual((profile.school_name, profile.relationship), ("New School", "teacher"))
         self.assertTrue(user_has_role(user, "supervisor"))
         self.assertEqual(User.objects.filter(email__iexact="teacher@example.com").count(), 1)
 

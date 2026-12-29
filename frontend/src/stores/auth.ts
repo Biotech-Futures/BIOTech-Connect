@@ -66,6 +66,8 @@ interface User {
   ment_reason?: string | null
   ment_max_groups?: number | null
   supervisor_school_name?: string | null
+  /** 'teacher' or 'parent', as they registered; '' when not known. */
+  supervisor_relationship?: string | null
   supervised_students?: Array<{
     id: number
     first_name: string

@@ -946,6 +946,19 @@
           />
         </label>
         <div class="admin-users-detail__item">
+          <label class="admin-users-detail__label" for="admin-supervisor-relationship">Teacher or parent</label>
+          <AppSelect
+            size="large"
+            id="admin-supervisor-relationship"
+            v-model="form.supervisorRelationship"
+            class="admin-users-detail__input app-input"
+            :options="SUPERVISOR_RELATIONSHIP_OPTIONS"
+            :placeholder="PRONOUN_PLACEHOLDER"
+            clearable
+            :searchable="false"
+          />
+        </div>
+        <div class="admin-users-detail__item">
           <label class="admin-users-detail__label" for="admin-supervisor-pronouns">Pronouns</label>
           <AppSelect
             size="large"
@@ -977,6 +990,10 @@
         <div class="admin-users-detail__item">
           <dt>School</dt>
           <dd>{{ user.schoolName || '—' }}</dd>
+        </div>
+        <div class="admin-users-detail__item" data-test="admin-supervisor-relationship">
+          <dt>Teacher or parent</dt>
+          <dd>{{ supervisorRelationshipLabel(user.supervisorRelationship) || '—' }}</dd>
         </div>
         <div class="admin-users-detail__item" data-test="admin-supervisor-pronouns">
           <dt>Pronouns</dt>
@@ -1197,6 +1214,7 @@ import {
 } from '@/utils/mentorForm'
 import { PRONOUN_PLACEHOLDER, THEIR_PRONOUN_SELECT_OPTIONS, pronounDraft, pronounsToSave } from '@/utils/pronouns'
 import { PROFILE_PHOTO_ACCEPT, PROFILE_PHOTO_PROBLEM, isProfilePhoto } from '@/utils/profilePhoto'
+import { SUPERVISOR_RELATIONSHIP_OPTIONS, supervisorRelationshipLabel } from '@/utils/supervisorRelationship'
 
 const props = withDefaults(
   defineProps<{
@@ -1331,6 +1349,7 @@ const blankForm = () => ({
   mentorCapacity: null as AppSelectOption['value'],
   mentorAvailability: [] as MentorSlot[],
   supervisorSchoolName: '',
+  supervisorRelationship: '' as AppSelectOption['value'],
   supervisorGroupIds: [] as number[],
   superviseeRows: [] as { id: number; name: string; email: string }[],
   mentorReason: ''
@@ -1377,6 +1396,7 @@ const startEdit = (part: Part) => {
     mentorCapacity: user.mentorMaxGroupCount ?? null,
     mentorAvailability: (user.mentorAvailability || []).map(draftSlot),
     supervisorSchoolName: user.role === 'supervisor' ? user.schoolName || '' : '',
+    supervisorRelationship: user.supervisorRelationship || '',
     supervisorGroupIds: (user.supervisorGroups || []).map((group) => group.id),
     superviseeRows: (user.supervisees || []).flatMap((student) =>
       student.id ? [{ id: student.id, name: student.name, email: student.email }] : []
@@ -1490,7 +1510,10 @@ const payloadFor = (part: Part): Record<string, unknown> | string => {
     const pronouns = pronounsToSave({ choice: String(form.pronounsChoice ?? ''), other: form.pronounsOther })
     if (pronouns === null) return 'Enter their pronouns.'
     const details: Record<string, unknown> = { firstName: form.firstName, lastName: form.lastName, pronouns }
-    if (part === 'supervisorDetails') details.supervisorSchoolName = form.supervisorSchoolName
+    if (part === 'supervisorDetails') {
+      details.supervisorSchoolName = form.supervisorSchoolName
+      details.supervisorRelationship = form.supervisorRelationship || ''
+    }
     return details
   }
   if (part === 'details') {

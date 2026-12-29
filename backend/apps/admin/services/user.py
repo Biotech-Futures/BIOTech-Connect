@@ -399,14 +399,15 @@ def upsert_student_profile(
         )
 
 
-def upsert_supervisor_profile(user_id: int, school_name: Optional[str] = None) -> None:
+def upsert_supervisor_profile(user_id: int, school_name: Optional[str] = None, relationship: Any = _UNSET) -> None:
     """
-    Create or update supervisor profile. School is optional.
+    Create or update supervisor profile. School is optional; whether they're a
+    teacher or a parent stays as it is when not given.
     """
-    SupervisorProfile.objects.update_or_create(
-        user_id=user_id,
-        defaults={"school_name": (school_name or "").strip() or None}
-    )
+    defaults = {"school_name": (school_name or "").strip() or None}
+    if relationship is not _UNSET:
+        defaults["relationship"] = relationship or ""
+    SupervisorProfile.objects.update_or_create(user_id=user_id, defaults=defaults)
 
 
 def upsert_mentor_profile(
@@ -766,6 +767,7 @@ def build_user_dict(user: User, role_str: Optional[str] = None,
         school_name = supervisor_profile.school_name
     
     return {
+        "supervisorRelationship": supervisor_profile.relationship if supervisor_profile else "",
         "id": user.id,
         "firstName": user.first_name,
         "lastName": user.last_name,
@@ -1113,6 +1115,7 @@ def query_users(page: int = 1, limit: int = 10, search: Optional[str] = None,
             "groupId": group_info["id"] if group_info else None,
             "groupName": group_info["name"] if group_info else None,
             "schoolName": school_name,
+            "supervisorRelationship": supervisor.relationship if supervisor else "",
             **_mentor_dict(mp, members_extra.get(uid)),
             "supervisorGroups": members_extra[uid]["groups"] if supervisor else [],
             "yearLevel": int(sp.year_lvl) if sp and sp.year_lvl else None,
@@ -2014,6 +2017,8 @@ def update_user(user_id: int, input_data: Dict[str, Any], initiated_by=None) -> 
         if len(pronouns) > 100:
             return {"msg": "Pronouns must be 100 characters or fewer", "data": None}
         user.pronouns = pronouns
+    if input_data.get("supervisorRelationship") not in (None, "", *SupervisorProfile.Relationship.values):
+        return {"msg": "Choose teacher or parent", "data": None}
 
     try:
         with transaction.atomic():
@@ -2103,7 +2108,8 @@ def update_user(user_id: int, input_data: Dict[str, Any], initiated_by=None) -> 
                     user_id,
                     input_data.get("supervisorSchoolName", SupervisorProfile.objects.filter(
                         user_id=user_id
-                    ).values_list("school_name", flat=True).first())
+                    ).values_list("school_name", flat=True).first()),
+                    input_data.get("supervisorRelationship", _UNSET),
                 )
             elif next_role != "supervisor":
                 SupervisorProfile.objects.filter(user_id=user_id).delete()

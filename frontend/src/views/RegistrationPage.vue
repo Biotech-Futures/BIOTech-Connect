@@ -1548,6 +1548,7 @@ import RegistrationStudentEditor from '@/components/registration/RegistrationStu
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
 import RegistrationProfileExtras from '@/components/registration/RegistrationProfileExtras.vue'
 import { pronounErrors } from '@/utils/pronouns'
+import { SUPERVISOR_RELATIONSHIP_OPTIONS, supervisorRelationshipLabel } from '@/utils/supervisorRelationship'
 import { isProfilePhoto, PROFILE_PHOTO_PROBLEM } from '@/utils/profilePhoto'
 import SignaturePad from '@/components/consent/SignaturePad.vue'
 import { POLICIES_URL, SUPPORT_EMAIL } from '@/constants/brand'
@@ -2082,11 +2083,7 @@ watch(
     if (before && country !== before) forms.mentor.state = ''
   },
 )
-// A supervisor's, likewise; and whether they're a teacher or a parent.
-const SUPERVISOR_RELATIONSHIP_OPTIONS = [
-  { value: 'teacher', label: 'Teacher' },
-  { value: 'parent', label: 'Parent' },
-]
+// A supervisor's, likewise.
 const supervisorCountryOptions = useCountryOptions()
 const supervisorStateOptions = useStateOptions(() => forms.supervisor.country)
 watch(
@@ -3005,10 +3002,7 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
             { label: 'School', value: forms.supervisor.school },
             {
               label: 'Teacher or parent',
-              value:
-                SUPERVISOR_RELATIONSHIP_OPTIONS.find(
-                  (option) => option.value === forms.supervisor.relationship,
-                )?.label ?? '',
+              value: supervisorRelationshipLabel(forms.supervisor.relationship),
             },
             { label: 'Country', value: forms.supervisor.country },
             { label: stateLabel(), value: forms.supervisor.state },

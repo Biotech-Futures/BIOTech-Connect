@@ -1550,19 +1550,21 @@ describe('admin user detail: a supervisor edited part by part', () => {
     expect(wrapper.find('[data-test="admin-supervisees"]').text()).toContain('No students yet.')
   })
 
-  it('shows pronouns after the school, and edits them there', async () => {
+  it('shows teacher or parent and pronouns after the school, and edits them there', async () => {
     vi.mocked(updateAdminUser).mockResolvedValue({ msg: 'ok', data: supervisor() })
-    const wrapper = openDetail(supervisor({ pronouns: 'He/him' }))
+    const wrapper = openDetail(supervisor({ pronouns: 'He/him', supervisorRelationship: 'parent' }))
+    expect(wrapper.get('[data-test="admin-supervisor-relationship"] dd').text()).toBe('Parent')
     const rows = wrapper.findAll('[data-test="admin-supervisor-pronouns"]')
     expect(rows[0].find('dd').text()).toBe('He/him')
     const terms = rows[0].element.parentElement!.querySelectorAll('dt')
-    expect([...terms].map((term) => term.textContent)).toEqual(['Name', 'School', 'Pronouns'])
+    expect([...terms].map((term) => term.textContent)).toEqual(['Name', 'School', 'Teacher or parent', 'Pronouns'])
 
     await wrapper.find('[data-test="admin-edit-supervisor-details"]').trigger('click')
     await pickAppSelect(wrapper, '[data-test="admin-supervisor-pronouns-select"]', 'They/them')
+    await pickAppSelect(wrapper, '#admin-supervisor-relationship', 'Teacher')
     await wrapper.find('[data-test="admin-supervisor-details-form"]').trigger('submit')
     await flushPromises()
-    expect(vi.mocked(updateAdminUser).mock.calls.at(-1)![1]).toMatchObject({ pronouns: 'They/them' })
+    expect(vi.mocked(updateAdminUser).mock.calls.at(-1)![1]).toMatchObject({ pronouns: 'They/them', supervisorRelationship: 'teacher' })
   })
 
   it('edits their name and school', async () => {
@@ -1579,7 +1581,8 @@ describe('admin user detail: a supervisor edited part by part', () => {
       firstName: 'Sam',
       lastName: 'Lee',
       pronouns: '',
-      supervisorSchoolName: 'St Mary College'
+      supervisorSchoolName: 'St Mary College',
+      supervisorRelationship: ''
     })
     expect(wrapper.find('[data-test="admin-supervisor-details-form"]').exists()).toBe(false)
   })

@@ -64,7 +64,8 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
         self.assertTrue(
             RoleAssignmentHistory.objects.filter(user=user, role__role_name="supervisor", valid_to=None).exists()
         )
-        self.assertEqual(SupervisorProfile.objects.get(user=user).school_name, "Example High")
+        profile = SupervisorProfile.objects.get(user=user)
+        self.assertEqual((profile.school_name, profile.relationship), ("Example High", "teacher"))
         submission = RegistrationSubmission.objects.get(reference=response.data["reference_code"])
         self.assertEqual((submission.journey, submission.student, submission.student_count), ("supervisor", user, 0))
         # A teacher, kept as a student's nominated supervisor's mode is.
@@ -112,6 +113,7 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
         user = User.objects.get(email="teacher@example.com")
         self.assertEqual(user.pronouns, "xe/xem")
         self.assertEqual(RegistrationSubmission.objects.get(student=user).supervisor_mode, "parent")
+        self.assertEqual(SupervisorProfile.objects.get(user=user).relationship, "parent")
         response, _ = self.register(supervisor_body(email="other@example.com", pronouns="she/her"))
         self.assertEqual(User.objects.get(email="other@example.com").pronouns, "she/her")
 

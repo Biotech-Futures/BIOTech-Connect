@@ -247,6 +247,8 @@ export interface AdminUser {
   groupId: number | null
   groupName: string | null
   schoolName: string | null
+  /** A supervisor's: 'teacher' or 'parent', '' when not known. */
+  supervisorRelationship?: string
   mentorBackground: string | null
   mentorInstitution: string | null
   mentorReason: string | null
