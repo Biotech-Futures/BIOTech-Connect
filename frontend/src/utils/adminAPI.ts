@@ -229,13 +229,14 @@ export interface AdminPendingGuardian {
 }
 
 export interface AdminUser {
+  /** On an earlier challenge year's: when these details were kept. */
+  asOf?: string
   id: number
   firstName: string | null
   lastName: string | null
   /** As given registering, or since changed: blank when unsaid. */
   pronouns?: string
   /** Asked to report on who takes part, and only shown to admins: blank until given. */
-  gender?: string
   /** Where their profile photo loads from, or null without one. */
   profileImageUrl?: string | null
   /** When they agreed to the BIOTech Futures policies, registering; null
@@ -248,6 +249,8 @@ export interface AdminUser {
   groupId: number | null
   groupName: string | null
   schoolName: string | null
+  /** A supervisor's: 'teacher' or 'parent', '' when not known. */
+  supervisorRelationship?: string
   mentorBackground: string | null
   mentorInstitution: string | null
   mentorReason: string | null
@@ -311,9 +314,15 @@ export interface UserListParams {
   inGroup?: string
   sortBy?: string
   sortOrder?: 'asc' | 'desc'
+  /** An earlier challenge year's people, back since or not. */
+  year?: number
+  /** This year's: without an earlier year's who haven't come back. */
+  thisYear?: boolean
 }
 
 export interface UserListData {
+  /** The earlier challenge years with people, newest first. */
+  past_years?: number[]
   items: AdminUser[]
   total: number
   page: number
@@ -330,13 +339,18 @@ export interface UserListFilters {
   /** The list endpoint reads this as a parsed string; bulk status/delete expect a boolean. */
   active?: string | boolean
   inGroup?: string
+  /** An earlier challenge year's people, back since or not. */
+  year?: number
+  /** This year's: without an earlier year's who haven't come back. */
+  thisYear?: boolean
 }
 
 export const fetchAdminUsers = (params: UserListParams = {}): Promise<UserListData> =>
   adminGet<AdminEnvelope<UserListData>>(`/user/${buildAdminQuery(params)}`).then((env) => env.data)
 
-export const fetchAdminUser = (userId: string | number): Promise<AdminUser> =>
-  adminGet<AdminEnvelope<AdminUser>>(`/user/${userId}/`).then((env) => env.data)
+/** One account; with ``year``, as it was when that earlier challenge year ended. */
+export const fetchAdminUser = (userId: string | number, year?: number): Promise<AdminUser> =>
+  adminGet<AdminEnvelope<AdminUser>>(`/user/${userId}/${buildAdminQuery({ year })}`).then((env) => env.data)
 
 export type CreateUserPayload = Record<string, unknown> & {
   email: string
@@ -449,8 +463,9 @@ export const importAdminMentors = (rows: MentorImportRow[]): Promise<MentorBulkI
   }))
 }
 
-export const updateAdminUser = (userId: string | number, payload: Record<string, unknown>) =>
-  adminPut<AdminEnvelope<AdminUser>>(`/user/${userId}/`, payload).then((env) => ({
+/** With ``year``, only what was kept of them in that earlier challenge year. */
+export const updateAdminUser = (userId: string | number, payload: Record<string, unknown>, year?: number) =>
+  adminPut<AdminEnvelope<AdminUser>>(`/user/${userId}/${buildAdminQuery({ year })}`, payload).then((env) => ({
     msg: env.msg,
     data: env.data
   }))
@@ -824,6 +839,8 @@ export const fetchAdminPlanProgress = () =>
   adminGet<AdminEnvelope<AdminPlanProgress>>('/plan-task/progress/').then((env) => env.data)
 
 export interface AdminPlanTaskListData {
+  /** The earlier challenge years with a plan, newest first. */
+  past_years?: number[]
   items: AdminPlanTask[]
   total: number
   page: number
@@ -838,6 +855,8 @@ export interface AdminPlanTaskListParams {
   sortOrder?: AdminPlanSortOrder
   /** Restrict to one stage; omitted means every stage. */
   stage_id?: number
+  /** An earlier challenge year's plan, archived by Start new year. */
+  year?: number
 }
 
 /** Writable stage fields; `name` required on create. */
@@ -861,8 +880,9 @@ export interface AdminPlanTaskPayload {
 }
 
 /** Every active stage in position order, including empty ones. */
-export const fetchAdminPlanStages = () =>
-  adminGet<AdminEnvelope<{ items: AdminPlanStage[] }>>('/plan-stage/').then(
+/** The plan's stages; with ``year``, an earlier challenge year's. */
+export const fetchAdminPlanStages = (year?: number) =>
+  adminGet<AdminEnvelope<{ items: AdminPlanStage[] }>>(`/plan-stage/${buildAdminQuery({ year })}`).then(
     (env) => env.data.items
   )
 
@@ -956,6 +976,8 @@ export interface AdminGroupDetail {
 }
 
 export interface AdminGroupListData {
+  /** The earlier challenge years with groups, newest first. */
+  past_years?: number[]
   items: AdminGroupDetail[]
   total: number
   page: number
@@ -973,6 +995,8 @@ export interface GroupListDetailParams {
   mentorStatus?: string
   sortBy?: string
   sortOrder?: 'asc' | 'desc'
+  /** An earlier challenge year's, archived by Start new year, with who was in them then. */
+  year?: number
 }
 
 /** Full group payloads — used by the assign-student surfaces. */
@@ -1002,10 +1026,15 @@ export const confirmStudentAssignments = (
   }).then((env) => ({ msg: env.msg, assignedCount: env.data.assigned_count }))
 
 /** Remove a student from their group (DELETE /group/{id}/members/{userId}/). */
-export const removeGroupMember = (groupId: string | number, userId: string | number) =>
+/** ``year``: from an earlier challenge year's group. */
+export const removeGroupMember = (groupId: string | number, userId: string | number, year?: number) =>
   adminDelete<AdminEnvelope<AdminGroupDetail | null>>(
-    `/group/${groupId}/members/${userId}/`
+    `/group/${groupId}/members/${userId}/${buildAdminQuery({ year })}`
   ).then((env) => env.msg)
+
+/** Put students of an earlier challenge year in one of its groups. */
+export const addPastGroupMembers = (groupId: string | number, year: number, userIds: number[]) =>
+  adminPost<AdminEnvelope<AdminGroupDetail>>(`/group/${groupId}/members/${buildAdminQuery({ year })}`, { userIds })
 
 // ---------------------------------------------------------------------------
 // Group management (create / rename / delete / messages)
@@ -1024,8 +1053,8 @@ export const createGroup = (name?: string) =>
   }))
 
 /** Rename a group. Duplicate active names are rejected by the backend. */
-export const updateGroup = (groupId: string | number, name: string) =>
-  adminPut<AdminEnvelope<AdminGroupDetail | null>>(`/group/${groupId}/`, { name }).then((env) => ({
+export const updateGroup = (groupId: string | number, name: string, year?: number) =>
+  adminPut<AdminEnvelope<AdminGroupDetail | null>>(`/group/${groupId}/${buildAdminQuery({ year })}`, { name }).then((env) => ({
     msg: env.msg,
     data: env.data
   }))
@@ -1724,8 +1753,11 @@ export interface AdminMentorDetail {
   certificates: AdminMentorCertificate[]
 }
 
-export const fetchAdminMentorDetails = () =>
-  adminGet<AdminEnvelope<AdminMentorDetail[]>>('/mentor/').then((env) => env.data)
+/** The mentors, and the earlier challenge years with people, newest first. */
+export const fetchAdminMentorDetails = (params: Pick<UserListParams, 'year' | 'thisYear'> = {}) =>
+  adminGet<AdminEnvelope<AdminMentorDetail[]> & { past_years?: number[] }>(
+    `/mentor/${buildAdminQuery(params)}`
+  ).then((env) => ({ mentors: env.data, pastYears: env.past_years ?? [] }))
 
 /** Toggle a mentor's account status (PATCH /mentor/{mentorId}/active/). */
 export const setAdminMentorActive = (mentorId: number, isActive: boolean) =>
@@ -1772,9 +1804,13 @@ export interface AdminTaskListParams {
   search?: string
   sortBy?: AdminTaskSortBy
   sortOrder?: 'asc' | 'desc'
+  /** An earlier challenge year's, archived by Start new year. */
+  year?: number
 }
 
 export interface AdminTaskListData {
+  /** The earlier challenge years with any, newest first. */
+  past_years?: number[]
   items: AdminTask[]
   total: number
   page: number
@@ -1860,11 +1896,16 @@ export type AdminRoleTaskSortBy = 'name' | 'role' | 'due' | 'createdAt'
 export interface AdminRoleTaskListParams {
   page?: number
   limit?: number
+  search?: string
   sortBy?: AdminRoleTaskSortBy
   sortOrder?: 'asc' | 'desc'
+  /** An earlier challenge year's, archived by Start new year. */
+  year?: number
 }
 
 export interface AdminRoleTaskListData {
+  /** The earlier challenge years with any, newest first. */
+  past_years?: number[]
   items: AdminRoleTask[]
   total: number
   page: number

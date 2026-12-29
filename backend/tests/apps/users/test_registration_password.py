@@ -1,8 +1,8 @@
 """Setting a password straight after registering (apps.users.registration_password):
 someone registering themselves gets a token with their receipt, which sets
 their first password and signs them in. A student someone else registers is
-emailed a link with one instead, and gives their guardian there if we don't
-have them."""
+emailed a link with one instead, and is asked for their guardian next if we
+don't have them."""
 import time
 from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest.mock import patch
@@ -17,6 +17,7 @@ from apps.management.models import ChallengeYear
 from apps.resources.models import RoleAssignmentHistory, Roles
 from apps.services.system_email import render_system_email
 from apps.submissions.models import Deadline
+from apps.users.guardian_consent import needs_guardian
 from apps.users.models import RegistrationSubmission, StudentProfile, User
 from apps.users.registration_password import MAX_AGE_SECONDS, needs_policies
 from tests.apps.users.test_registration_latelink import RegistrationSetup
@@ -153,10 +154,7 @@ class RegistrationPasswordTests(RegistrationSetup, TestCase):
 
 class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
     """A student someone else registers (a teammate, their supervisor or an
-    admin) is emailed a link to set their password, until submissions close,
-    and gives their guardian there if we don't have them."""
-
-    GUARDIAN = {"first_name": "Pat", "last_name": "Example", "email": "Pat@Guardians.example.test"}
+    admin) is emailed a link to set their password, until submissions close."""
 
     def links(self, body, client=None):
         """Each email's link to set a password, by who it went to (None: none)."""
@@ -176,13 +174,8 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
     def check(self, token):
         return self.client.get(PASSWORD, {"token": token})
 
-    # Asked with it, as no one answers for a student they register (apps.users.gender).
-    GENDER = {"gender": "Prefer not to answer"}
-
-    def set_password(self, token, guardian=None, *, agreed=True):
-        body = {"token": token, "password": "a-good-password", **self.GENDER}
-        if guardian is not None:
-            body["guardian"] = guardian
+    def set_password(self, token, *, agreed=True):
+        body = {"token": token, "password": "a-good-password"}
         if agreed:
             body["policiesAgreed"] = True
         return self.client.post(PASSWORD, body, format="json")
@@ -190,14 +183,14 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
     def test_they_agree_to_the_policies_with_their_password(self):
         token = self.token(self.teammate_link())
         self.assertTrue(self.check(token).data["needsPolicies"])
-        refused = self.set_password(token, self.GUARDIAN, agreed=False)
+        refused = self.set_password(token, agreed=False)
         self.assertEqual(refused.status_code, 400)
         self.assertEqual(refused.data["fields"]["policiesAgreed"], ["Agree to the BIOTech Futures policies to continue."])
         teammate = User.objects.get(email="learner1@students.example.test")
         self.assertFalse(teammate.has_usable_password())
         self.assertIsNone(teammate.policies_agreed_at)
 
-        self.assertEqual(self.set_password(token, self.GUARDIAN).status_code, 200)
+        self.assertEqual(self.set_password(token).status_code, 200)
         teammate.refresh_from_db()
         self.assertIsNotNone(teammate.policies_agreed_at)
 
@@ -214,7 +207,7 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
         self.assertFalse(student.has_usable_password())
 
         response = client.post(
-            "/api/v1/set-password/", {"password": "a-good-password", "policiesAgreed": True, **self.GENDER}, format="json",
+            "/api/v1/set-password/", {"password": "a-good-password", "policiesAgreed": True}, format="json",
         )
         self.assertEqual(response.status_code, 200, response.data)
         student.refresh_from_db()
@@ -256,44 +249,52 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
         links = self.links(body, client=self.staff_client)
         self.assertTrue(links[body["payload"]["students"][0]["email"]])
 
-    def test_a_teammate_without_a_guardian_gives_them_with_their_password(self):
+    def test_a_teammate_without_a_guardian_just_sets_a_password_and_is_asked_next(self):
         token = self.token(self.teammate_link())
         check = self.check(token)
-        self.assertEqual(check.status_code, 200, check.data)
-        self.assertTrue(check.data["needsGuardian"])
+        self.assertEqual((check.status_code, check.data), (200, {"needsPolicies": True}))
 
-        # Without them, or with their own email: refused, and no password set.
-        self.assertEqual(self.set_password(token).status_code, 400)
-        own = self.set_password(token, {**self.GUARDIAN, "email": "learner1@students.example.test"})
-        self.assertEqual(own.status_code, 400)
-        self.assertIn("email", own.data["fields"])
-        teammate = User.objects.get(email="learner1@students.example.test")
-        self.assertFalse(teammate.has_usable_password())
+        response = self.set_password(token)
 
-        with patch("apps.users.views.email_new_guardian") as consent:
-            response = self.set_password(token, self.GUARDIAN)
         self.assertEqual(response.status_code, 200, response.data)
         self.assertTrue(response.data["signedIn"])
-        teammate.refresh_from_db()
+        teammate = User.objects.get(email="learner1@students.example.test")
         self.assertTrue(teammate.check_password("a-good-password"))
+        self.assertEqual(int(self.client.session["_auth_user_id"]), teammate.pk)
+        # Used: the link's done with.
+        self.assertEqual(self.check(token).status_code, 400)
+
+        # Then their guardian, who's emailed the consent form; not their own email.
+        self.assertTrue(self.client.get("/api/v1/users/me/").data["needs_guardian"])
+        url = "/api/v1/users/me/guardian/"
+        guardian = {"first_name": "Pat", "last_name": "Example", "email": "Pat@Guardians.example.test"}
+        own = self.client.put(url, {**guardian, "email": teammate.email}, format="json")
+        self.assertEqual(own.status_code, 400)
+        self.assertIn("email", own.data["fields"])
+        with patch("apps.users.views.email_new_guardian") as consent:
+            saved = self.client.put(url, guardian, format="json")
+        self.assertEqual((saved.status_code, saved.data["needs_guardian"]), (200, False))
         profile = StudentProfile.objects.get(user=teammate)
         self.assertEqual(
             (profile.pg_first_name, profile.pg_last_name, profile.pg_email),
             ("Pat", "Example", "pat@guardians.example.test"),
         )
-        # Their guardian is emailed the consent form, as from their profile.
         consent.assert_called_once_with(profile)
-        self.assertEqual(int(self.client.session["_auth_user_id"]), teammate.pk)
-        # Used: the link's done with.
-        self.assertEqual(self.check(token).status_code, 400)
 
-    def test_one_registered_with_their_guardian_just_sets_a_password(self):
-        body = batch("student_team")
+    def test_a_guardian_we_have_or_who_gave_permission_isnt_asked_for(self):
+        body = batch("student_team", 3)
         body["payload"]["students"][1].update(guardianDeferred=False)
         body["payload"]["students"][1]["guardian"] = student(100, deferred=False)["guardian"]
-        token = self.token(self.teammate_link(body))
-        self.assertFalse(self.check(token).data["needsGuardian"])
-        self.assertEqual(self.set_password(token).status_code, 200)
+        self.links(body)
+        first, given, missing = (User.objects.get(email=item["email"]) for item in body["payload"]["students"])
+        self.assertEqual([needs_guardian(user) for user in (first, given, missing)], [False, False, True])
+        # Saving one would take the permission back.
+        StudentProfile.objects.filter(user=missing).update(
+            has_join_permission=True, parent_guardian_flag=True,
+            pg_first_name=missing.first_name, pg_last_name=missing.last_name,
+        )
+        self.assertFalse(needs_guardian(missing))
+        self.assertFalse(needs_guardian(User.objects.get(email="manager@example.test")))
 
     def works_after(self, token, days) -> bool:
         """Whether a link sent now still opens in ``days``, as its token's
@@ -323,7 +324,7 @@ class EmailedPasswordLinkTests(MultiStudentSetup, TestCase):
 
         with patch("django.core.signing.time.time", return_value=time.time() + 131 * 24 * 60 * 60):
             expired = self.check(token)
-            self.assertEqual(self.set_password(token, self.GUARDIAN).status_code, 400)
+            self.assertEqual(self.set_password(token).status_code, 400)
         self.assertEqual(
             expired.data["error"], "This link to set your password has expired. Sign in with your email to set one.",
         )

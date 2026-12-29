@@ -20,6 +20,7 @@ from apps.resources.models import Roles, RoleAssignmentHistory
 from apps.groups.models import GroupMembership
 from apps.users.models import User
 from apps.audit.services import log_audit_event
+from apps.submissions.services import current_cohort
 from apps.services.email_log import NOT_SENT, UNREACHABLE, note_send, reason_for
 from apps.services.retry import WAITING, RetryLater, reset
 from apps.services.waiting_email import WAITING_REASON, send_or_wait
@@ -427,6 +428,8 @@ def notify_announcement(announcement_id: int, initiated_by: Optional["UserType"]
     or skipped at once when there's no such announcement."""
     if not _fetch_announcement(announcement_id):
         return _skipped_send_result("Announcement not found")
+    if _is_past(announcement_id):
+        return _skipped_send_result(PAST_ANNOUNCEMENT)
     queue_announcement_email(announcement_id, initiated_by)
     return {**_skipped_send_result("The email is queued and sends shortly."), "status": "queued"}
 
@@ -492,6 +495,16 @@ def create_announcement(
     return {"msg": "Announcement created successfully", "data": row}
 
 
+PAST_ANNOUNCEMENT = "This announcement is from an earlier challenge year, so it can't be changed."
+
+
+def _is_past(announcement_id: int) -> bool:
+    """An earlier challenge year's, archived by Start new year: to look at only."""
+    return Announcement.objects.filter(
+        pk=announcement_id, archived_at__isnull=False, year__lt=current_cohort(),
+    ).exists()
+
+
 @transaction.atomic
 def update_announcement(
     announcement_id: int,
@@ -502,6 +515,8 @@ def update_announcement(
     existing = _fetch_announcement(announcement_id)
     if not existing:
         return {"msg": "Announcement not found", "data": None}
+    if _is_past(announcement_id):
+        return {"msg": PAST_ANNOUNCEMENT, "data": None}
 
     try:
         announcement = Announcement.objects.get(id=announcement_id)
@@ -572,6 +587,8 @@ def delete_announcement(announcement_id: int, initiated_by=None) -> Announcement
     existing = _fetch_announcement(announcement_id)
     if not existing:
         return {"msg": "Announcement not found", "data": None}
+    if _is_past(announcement_id):
+        return {"msg": PAST_ANNOUNCEMENT, "data": None}
     # The cascade erases the delivery history, so snapshot it into the audit log.
     delivery_count = AnnouncementDelivery.objects.filter(
         announcement_id=announcement_id
@@ -857,6 +874,8 @@ def send_announcement_email(
     row = _fetch_announcement(announcement_id)
     if not row:
         return _skipped_send_result("Announcement not found")
+    if _is_past(announcement_id):
+        return _skipped_send_result(PAST_ANNOUNCEMENT)
 
     # Checked before the delivery row exists, so a switched-off email leaves
     # no FAILED row behind.

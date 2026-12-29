@@ -1000,7 +1000,7 @@ describe('admin user detail: a student edited part by part', () => {
 
     await wrapper.find('[data-test="admin-edit-details"]').trigger('click')
     // Their own words come back under Other.
-    expect(appSelectText(wrapper, '[data-test="admin-pronouns-select"]')).toBe('Other')
+    expect(appSelectText(wrapper, '[data-test="admin-pronouns-select"]')).toBe('They use a different term (please specify)')
     expect((wrapper.find('[data-test="admin-pronouns-other"]').element as HTMLInputElement).value).toBe('Xe/xem')
 
     await wrapper.find('[data-test="admin-pronouns-other"]').setValue(' ')
@@ -1266,7 +1266,7 @@ describe('admin user detail: a mentor edited part by part', () => {
   it('shows pronouns after the name, and reads an old typed background as the list’s choice', async () => {
     const wrapper = openDetail(mentor({ pronouns: 'She/her', mentorBackground: 'Undergraduate Student', mentorUniversityYear: '3' }))
     const rows = wrapper.findAll('[data-test="admin-mentor-details"] dt').map((term) => term.text())
-    expect(rows.slice(0, 4)).toEqual(['Name', 'Pronouns', 'Gender', 'Background'])
+    expect(rows.slice(0, 3)).toEqual(['Name', 'Pronouns', 'Background'])
     expect(wrapper.find('[data-test="admin-mentor-pronouns"] dd').text()).toBe('She/her')
     // Its year of study shows, as for anyone at university.
     expect(wrapper.find('[data-test="admin-mentor-background-label"]').text()).toBe('Undergraduate')
@@ -1550,33 +1550,21 @@ describe('admin user detail: a supervisor edited part by part', () => {
     expect(wrapper.find('[data-test="admin-supervisees"]').text()).toContain('No students yet.')
   })
 
-  it('shows pronouns after the school, and edits them there', async () => {
+  it('shows teacher or parent and pronouns after the school, and edits them there', async () => {
     vi.mocked(updateAdminUser).mockResolvedValue({ msg: 'ok', data: supervisor() })
-    const wrapper = openDetail(supervisor({ pronouns: 'He/him' }))
+    const wrapper = openDetail(supervisor({ pronouns: 'He/him', supervisorRelationship: 'parent' }))
+    expect(wrapper.get('[data-test="admin-supervisor-relationship"] dd').text()).toBe('Parent')
     const rows = wrapper.findAll('[data-test="admin-supervisor-pronouns"]')
     expect(rows[0].find('dd').text()).toBe('He/him')
     const terms = rows[0].element.parentElement!.querySelectorAll('dt')
-    expect([...terms].map((term) => term.textContent)).toEqual(['Name', 'School', 'Pronouns', 'Gender'])
+    expect([...terms].map((term) => term.textContent)).toEqual(['Name', 'School', 'Teacher or parent', 'Pronouns'])
 
     await wrapper.find('[data-test="admin-edit-supervisor-details"]').trigger('click')
     await pickAppSelect(wrapper, '[data-test="admin-supervisor-pronouns-select"]', 'They/them')
+    await pickAppSelect(wrapper, '#admin-supervisor-relationship', 'Teacher')
     await wrapper.find('[data-test="admin-supervisor-details-form"]').trigger('submit')
     await flushPromises()
-    expect(vi.mocked(updateAdminUser).mock.calls.at(-1)![1]).toMatchObject({ pronouns: 'They/them' })
-    // Not touched, their gender isn't sent.
-    expect(vi.mocked(updateAdminUser).mock.calls.at(-1)![1]).not.toHaveProperty('gender')
-  })
-
-  it('shows their gender, and corrects it', async () => {
-    vi.mocked(updateAdminUser).mockResolvedValue({ msg: 'ok', data: supervisor() })
-    const wrapper = openDetail(supervisor({ gender: 'Man or male' }))
-    expect(wrapper.find('[data-test="admin-supervisor-gender"] dd').text()).toBe('Man or male')
-
-    await wrapper.find('[data-test="admin-edit-supervisor-details"]').trigger('click')
-    await pickAppSelect(wrapper, '#admin-supervisor-gender', 'Non-binary')
-    await wrapper.find('[data-test="admin-supervisor-details-form"]').trigger('submit')
-    await flushPromises()
-    expect(vi.mocked(updateAdminUser).mock.calls.at(-1)![1]).toMatchObject({ gender: 'Non-binary' })
+    expect(vi.mocked(updateAdminUser).mock.calls.at(-1)![1]).toMatchObject({ pronouns: 'They/them', supervisorRelationship: 'teacher' })
   })
 
   it('edits their name and school', async () => {
@@ -1593,7 +1581,8 @@ describe('admin user detail: a supervisor edited part by part', () => {
       firstName: 'Sam',
       lastName: 'Lee',
       pronouns: '',
-      supervisorSchoolName: 'St Mary College'
+      supervisorSchoolName: 'St Mary College',
+      supervisorRelationship: ''
     })
     expect(wrapper.find('[data-test="admin-supervisor-details-form"]').exists()).toBe(false)
   })

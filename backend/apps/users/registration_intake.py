@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import json
 import uuid
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import datetime, timezone as dt_timezone
 from urllib.parse import quote
 
 from django.conf import settings
@@ -33,12 +33,12 @@ from apps.groups.models import (
 from apps.groups.services import sync_supervisor_memberships_for_student
 from apps.resources.models import RoleAssignmentHistory
 from apps.submissions.services import current_cohort
-from .gender import gender_errors, gender_of
 from .models import (
     AreasOfInterest, KnownUniversity, RegistrationInvitation, RegistrationStudent, RegistrationSubmission, RegistrationWindow,
     StudentProfile, StudentSupervisor, SupervisorProfile, User, UserInterest,
 )
 from .profile_images import save_profile_image, validate_profile_image
+from .pronouns import pronouns_errors, pronouns_of
 from .registration_code import HEADER as CODE_HEADER, EmailCodeNeeded, closed_while_confirming, confirm_email, send_code
 from .returning import restart_guardian_permission, returning_student
 from .serializers import (
@@ -119,12 +119,10 @@ class StudentInput(StrictInput):
     interests = serializers.ListField(child=serializers.CharField(max_length=255), max_length=100, default=list)
     guardian = GuardianInput(default=dict)
     guardianDeferred = StrictBooleanField(default=False)
+    # Needed from a student registering themselves; a supervisor or an admin may
+    # give their student's (apps.users.pronouns).
     pronouns = serializers.CharField(max_length=100, allow_blank=True, default="")
     pronounsOther = serializers.CharField(max_length=100, allow_blank=True, default="")
-    # Needed from a student registering themselves. A supervisor or an admin may
-    # give their student's; a teammate's is dropped (apps.users.gender).
-    gender = serializers.CharField(max_length=100, allow_blank=True, default="")
-    genderOther = serializers.CharField(max_length=100, allow_blank=True, default="")
     profilePhoto = PhotoMetadataInput(allow_null=True, default=None)
     groupingPreference = serializers.ChoiceField(choices=["", "school_only", "cross_school"], default="")
     overrides = serializers.DictField(child=StrictBooleanField(), default=dict)
@@ -145,6 +143,8 @@ class StudentInput(StrictInput):
                     errors[field] = "This field is required."
         # A student's own interests are optional, a group member's too (apart
         # from the group's shared ones).
+        if self.context.get("interests_needed") and not data["interests"]:
+            errors["interests"] = "Choose at least one group interest."
         optional_guardian = self.context.get("guardian_optional", False)
         if data["guardianDeferred"] and not optional_guardian:
             errors["guardianDeferred"] = "A student registering themselves must provide guardian contact."
@@ -165,14 +165,8 @@ class StudentInput(StrictInput):
                     errors["guardian.relationshipOther"] = "Enter the guardian's relationship."
             if data["country"].casefold() == "australia" and not data["state"]:
                 errors["state"] = "Choose your state or territory."
-        if data["pronouns"] == "Other" and not data["pronounsOther"]:
-            errors["pronounsOther"] = "Enter your pronouns."
-        if self.context.get("registrant"):
-            errors.update(gender_errors(data))
-        elif self.context.get("supervised"):
-            errors.update(gender_errors(data, own=False))
-        else:
-            data["gender"] = data["genderOther"] = ""
+        if self.context.get("registrant") or data["pronouns"]:
+            errors.update(pronouns_errors(data))
         if errors:
             raise serializers.ValidationError(errors)
         data["email"] = data["email"].lower()
@@ -286,9 +280,9 @@ class IntakeInput(StrictInput):
                     "A group can have up to five students." if journey == "student_team"
                     else "A group must contain two to five students."
                 )
-            # Shared interests are optional here: a student group has none
-            # (they're sent as each member's own). Register a student group
-            # asks for them on its page.
+            # Shared interests are optional here: a student group's are sent as
+            # each member's own (its creator's are needed, below). Register a
+            # student group asks for them on its page.
         else:
             if "group" in payload and not (journey == JOURNEY_ONE_STUDENT and payload["group"].get("groupId")):
                 errors["payload.group"] = "This journey does not create a group."
@@ -333,8 +327,11 @@ class IntakeInput(StrictInput):
                 "registrant": (
                     not self.context.get("legacy") and journey not in SUPERVISOR_JOURNEYS and index == 0
                 ),
-                # Registered by their supervisor or an admin.
-                "supervised": journey in SUPERVISOR_JOURNEYS,
+                # Making a group: its interests are theirs, unless sent as the group's.
+                "interests_needed": (
+                    not self.context.get("legacy") and journey == "student_team" and index == 0
+                    and not joining and not (payload.get("group") or {}).get("interests")
+                ),
                 "guardian_optional": journey in SUPERVISOR_JOURNEYS or (journey == "student_team" and index > 0),
                 "group": journey in GROUP_JOURNEYS,
             })
@@ -634,8 +631,7 @@ class SubmissionLookups:
 def save_student(student, supervisor, now, *, registered_by, lookups=None):
     lookups = lookups or SubmissionLookups()
     country, state = lookups.place(student)
-    pronouns = student["pronounsOther"] if student["pronouns"] == "Other" else student["pronouns"]
-    gender = gender_of(student)
+    pronouns = pronouns_of(student)
     # A student back for a later year gets their account back, with this
     # form's details (apps.users.returning); anyone else gets a new one.
     user = returning_student(student["email"])
@@ -643,24 +639,22 @@ def save_student(student, supervisor, now, *, registered_by, lookups=None):
     if returning:
         user.first_name, user.last_name = student["firstName"], student["lastName"]
         user.country, user.state = country, state
-        # Pronouns are optional: theirs stay unless some are sent. Their own
-        # answer on gender stays over one someone else gives.
-        user.pronouns = pronouns or user.pronouns
+        # Their own pronouns stay over ones someone else gives.
         own = registered_by == StudentProfile.RegisteredBy.SELF
-        user.gender = (gender or user.gender) if own else (user.gender or gender)
+        user.pronouns = (pronouns or user.pronouns) if own else (user.pronouns or pronouns)
         user.activate(save=False)
         user.save()
     else:
         # Active as soon as they're registered: a student is never Pending.
         user = User.objects.create_user(
             email=student["email"], first_name=student["firstName"], last_name=student["lastName"],
-            country=country, state=state, pronouns=pronouns, gender=gender,
+            country=country, state=state, pronouns=pronouns,
             account_status=User.AccountStatus.ACTIVE, is_active=True, activated_at=now,
         )
-    RoleAssignmentHistory.objects.create(
-        user=user, role=lookups.role, valid_from=now,
-        valid_to=now + timedelta(weeks=6),
-    )
+    # The student role, unless they still hold it. It has no end date, as a
+    # mentor's and a supervisor's hasn't: Start new year deactivates them.
+    if not (returning and user_has_role(user, ROLE_STUDENT)):
+        RoleAssignmentHistory.objects.create(user=user, role=lookups.role, valid_from=now, valid_to=None)
     sup = lookups.supervisor(supervisor["email"])
     guardian = student["guardian"]
     has_guardian = all(guardian.get(field) for field in ("firstName", "lastName", "email"))
@@ -932,7 +926,9 @@ def save_group(users, payload, actor, *, joining=None):
 def register(request):
     """Save a registration and answer with its receipt; or, for someone
     registering themselves who hasn't confirmed their email address, save
-    nothing and email them a code (``registration_code``)."""
+    nothing and email them a code (``registration_code``). With ``?check=1``, a
+    spreadsheet's students are only checked, and nothing's saved: refused as
+    saving them would be, or ``{"ok": true}``."""
     try:
         return _register(request)
     except EmailCodeNeeded as needed:
@@ -955,6 +951,9 @@ def _register(request):
         raise serializers.ValidationError({"detail": "Provide only the legacy body wrapper."})
     if not legacy:
         SessionAuthentication().enforce_csrf(request)
+    checking = request.query_params.get("check") == "1"
+    if checking and raw.get("journey") != "supervisor_csv":
+        raise serializers.ValidationError({"detail": "Only a spreadsheet is checked before it's submitted."})
     # A mentor registers on a path of their own (apps.users.mentor_registration).
     if not legacy and raw.get("journey") == "mentor":
         from .mentor_registration import register_mentor
@@ -1135,6 +1134,8 @@ def _register(request):
                 raise serializers.ValidationError(errors)
             if warnings:
                 raise RegistrationWarnings(warnings)
+            if checking:
+                return Response({"ok": True})
             if confirming:
                 confirm_email(request, students[0]["email"], students[0]["firstName"], now)
             from .views import _registered_by

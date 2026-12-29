@@ -21,7 +21,8 @@ be signed in to, so the page can offer that instead. Each kind runs
 Submit's own checks in order and stops at the first hard problem; the mailbox
 is a fresh answer on file, or one lookup that's stored for Submit (within
 QEV_DAILY_LOOKUP_CAP). While any field has a hard problem, no soft one is
-given, as at Submit. A field gets at most one warning: the mailbox's first.
+given, as at Submit. A field gets every warning Submit would give about it,
+the mailbox's first.
 """
 from __future__ import annotations
 
@@ -62,8 +63,8 @@ OWN = {
     "mentor": ("mentor", MENTOR_NAME),
     "supervisor_self": ("supervisor", SUPERVISOR_NAME),
 }
-# The account each kind signs in to instead of registering again. Told by its
-# profile, not its role: a student's role ends weeks after they register.
+# The account each kind signs in to instead of registering again, told by its
+# profile.
 OWN_PROFILES = {"student": StudentProfile, "mentor": MentorProfile, "supervisor_self": SupervisorProfile}
 SAME_AS_STUDENT = {
     "guardian": (GUARDIAN_IS_SELF, "guardian_same_as_student"),
@@ -160,8 +161,8 @@ def _can_sign_in(kind, email) -> bool:
     ).exists()
 
 
-def _warning(item, answers):
-    """The field's first soft warning not already confirmed, with Submit's paths."""
+def _warnings(item, answers) -> list[dict]:
+    """The field's soft warnings not already confirmed, with Submit's paths."""
     kind, email = item["kind"], item["email"].strip()
     named = bool(item["firstName"].strip() or item["lastName"].strip())
     if kind == "school":
@@ -184,19 +185,17 @@ def _warning(item, answers):
             mailbox_warning(answers, email, "Title", invalid_is_error=True),
             named and name_email_warning(item["firstName"], item["lastName"], email, whose),
         ]
-    warning = next((w for w in found if w and not item["overrides"].get(w["override_field"])), None)
-    if warning is None:
-        return None
+    warnings = [w for w in found if w and not item["overrides"].get(w["override_field"])]
     if kind in OWN:
         prefix = OWN[kind][0]
-        return {
+        return [{
             **warning, "field": f"{prefix}.email", "override_field": f"{prefix}.overrides.{warning['override_field']}",
-        }
+        } for warning in warnings]
     index = 0 if kind == "supervisor" else item["student"]
-    return {
+    return [{
         **warning, "field": registration_field(warning["field"], item["student"]),
         "override_field": f"students.{index}.overrides.{warning['override_field']}",
-    }
+    } for warning in warnings]
 
 
 def check_fields(fields) -> dict:
@@ -215,9 +214,9 @@ def check_fields(fields) -> dict:
     if any(not result["ok"] for result in results.values()):
         return results
     for item in fields:
-        warning = _warning(item, answers)
-        if warning:
-            results[item["field"]] = {"ok": False, "severity": "soft", "warnings": [warning]}
+        warnings = _warnings(item, answers)
+        if warnings:
+            results[item["field"]] = {"ok": False, "severity": "soft", "warnings": warnings}
     return results
 
 

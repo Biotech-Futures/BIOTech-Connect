@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createRegistrationForms } from '@/registration/registration'
+import { createRegistrationForms, parseRegistrationCsv, registrationCsvTemplate } from '@/registration/registration'
 import {
   configuredRegistrationGateway,
   createHttpRegistrationGateway,
@@ -399,7 +399,6 @@ describe('HTTP registration gateway', () => {
       values: {
         group: '',
         group_interests: '',
-        gender: '',
         first_name: 'Alex',
         last_name: 'Student',
         email: `csv${index}@example.test`,
@@ -419,6 +418,36 @@ describe('HTTP registration gateway', () => {
       fieldErrors: {
         'supervisorCsv.rows.1.guardian.email': 'Invalid guardian email.',
       },
+    })
+  })
+
+  it("checks a spreadsheet without submitting it: only what's to correct or confirm comes back", async () => {
+    const forms = createRegistrationForms()
+    forms.supervisorCsv.rows = parseRegistrationCsv(
+      `${registrationCsvTemplate()},,Alex,Lee,alex@example.test,University of Sydney,10,Australia,NSW,,,,\r\n`,
+    ).rows
+    const request = buildRegistrationRequest('supervisor_csv', forms)
+    const warning = { code: 'university_school', field: 'students.0.school', message: 'Check it.' }
+    const overrideField = 'students.0.overrides.ConfirmSchoolOverride'
+    const answers = [
+      response({ error: 'Check.', warnings: [{ ...warning, override_field: overrideField }] }, 400),
+      response({ error: 'Taken.', fields: { 'students.0.email': ['Taken.'] } }, 400),
+      response({ ok: true }),
+      response({ error: 'Registration is closed.' }, 400),
+    ]
+    const fetchImpl = vi.fn<typeof fetch>(async () => answers.shift()!)
+    const gateway = createHttpRegistrationGateway({ endpoint, ensureCsrf, fetchImpl })
+    const check = () => gateway.checkRegistration!(request, { overrides: { [overrideField]: true } })
+
+    expect((await check())?.warnings).toEqual([
+      { code: 'university_school', field: 'supervisorCsv.rows.0.school', overrideField, message: 'Check it.' },
+    ])
+    expect((await check())?.fieldErrors).toEqual({ 'supervisorCsv.rows.0.email': 'Taken.' })
+    // Nothing wrong, or nothing to do with the rows: Submit says.
+    expect([await check(), await check()]).toEqual([null, null])
+    expect(fetchImpl.mock.calls.map(([url]) => String(url))).toEqual(Array(4).fill(`${endpoint}?check=1`))
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]!.body)).payload.students[0].overrides).toEqual({
+      ConfirmSchoolOverride: true,
     })
   })
 

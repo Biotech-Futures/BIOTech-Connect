@@ -22,6 +22,8 @@ from django.utils.crypto import salted_hmac
 from PIL import Image, UnidentifiedImageError
 
 from apps.audit.services import log_audit_event
+from apps.common.rbac import is_admin, user_has_role
+from apps.common.role_names import ROLE_STUDENT
 from apps.services.system_email import send_system_email
 
 from .consent_form import CURRENT_VERSION, render_consent_form
@@ -68,6 +70,19 @@ def is_placeholder_name(first: str, last: str, profile: StudentProfile) -> bool:
     guardian fields; that isn't the guardian's name."""
     guardian = f"{first or ''} {last or ''}".strip().lower()
     return not guardian or guardian == student_name(profile).lower()
+
+
+def needs_guardian(user) -> bool:
+    """A student whose guardian's details we don't all have, asked for once
+    they're signed in, until they give them. Not once permission's given: saving
+    a guardian would take it back. Never an admin."""
+    if is_admin(user) or not user_has_role(user, ROLE_STUDENT):
+        return False
+    profile = StudentProfile.objects.filter(user=user).first()
+    if profile is None or profile.has_join_permission:
+        return False
+    given = (profile.pg_first_name, profile.pg_last_name, profile.pg_email)
+    return not all((value or "").strip() for value in given)
 
 
 def guardian_to_ask(profile: StudentProfile) -> Optional[Guardian]:

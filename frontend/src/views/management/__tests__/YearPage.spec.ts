@@ -220,6 +220,13 @@ describe('Start new year', () => {
     expect(button(wrapper).attributes('disabled')).toBeUndefined()
   })
 
+  it("says which past years' data can be edited, just before when it can be started", async () => {
+    const wrapper = await mountPage()
+    expect(wrapper.text().replace(/\s+/g, ' ')).toMatch(
+      /tasks, role tasks and group plans, but can't edit them except for users and groups data\. ?It can be started from 1 September/
+    )
+  })
+
   it('starts only once the next year is typed, then says what it changed', async () => {
     startMock.mockResolvedValue(yearState({
       year: 2027,
@@ -227,7 +234,7 @@ describe('Start new year', () => {
       started: {
         year: 2027, started_at: '2026-09-03T01:00:00Z', started_by: 'Ada Admin',
         counts: {
-          accounts: 412, groups: 1, tasks: 5, role_tasks: 2, events: 3, announcements: 9, resources: 4,
+          accounts: 412, groups: 1, tasks: 5, role_tasks: 2, plan_tasks: 6, events: 3, announcements: 9, resources: 4,
           extensions: 0, late_links: 2
         }
       }
@@ -249,6 +256,7 @@ describe('Start new year', () => {
     expect(done).toContain('412 accounts deactivated and signed out')
     expect(done).toContain('1 group archived')
     expect(done).toContain('2 role tasks archived')
+    expect(done).toContain('6 group plan tasks archived')
     expect(done).toContain('0 extensions revoked')
     // The facts are read again for the new year.
     expect(deadlineMock).toHaveBeenCalledTimes(2)

@@ -129,6 +129,12 @@ export interface RegistrationGateway {
     request: RegistrationRequest,
     options?: RegistrationSubmitOptions,
   ): Promise<RegistrationGatewayResult>
+  /** Check a spreadsheet's students as submitting them would, saving nothing,
+   *  when this gateway can: what's wrong, or to confirm; null for nothing. */
+  checkRegistration?(
+    request: RegistrationRequest,
+    options: Pick<RegistrationSubmitOptions, 'invitationToken' | 'overrides' | 'supervisorEmail'>,
+  ): Promise<Extract<RegistrationGatewayResult, { ok: false }> | null>
   /** Check the registration's email addresses before submitting it
    *  (emailPrecheck.ts), when this gateway can. Never throws. */
   checkEmails?(

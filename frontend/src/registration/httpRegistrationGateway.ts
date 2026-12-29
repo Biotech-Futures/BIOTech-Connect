@@ -250,6 +250,14 @@ export const createHttpRegistrationGateway = ({
         },
       }
     : {}),
+  async checkRegistration(request, options) {
+    // Submit's own request, only checked: nothing wrong answers without a
+    // receipt, so only what's to correct or confirm counts.
+    const checked = await createHttpRegistrationGateway({
+      endpoint: `${endpoint}?check=1`, fetchImpl, ensureCsrf,
+    }).submit(request, options)
+    return !checked.ok && (checked.warnings?.length || checked.fieldErrors) ? checked : null
+  },
   async submit(request, options = {}): Promise<RegistrationGatewayResult> {
     const csrfApiBaseUrl = csrfBaseUrl(endpoint)
     let csrfReady = false

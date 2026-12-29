@@ -35,7 +35,6 @@ const AVAILABLE_COLUMNS: ColumnOption[] = [
   { key: 'email', label: 'Email' },
   { key: 'role', label: 'Role' },
   { key: 'pronouns', label: 'Pronouns' },
-  { key: 'gender', label: 'Gender' },
   { key: 'school', label: 'School / Institution' },
   { key: 'matched_mentor', label: 'Matched Mentor / Group' },
   { key: 'group_number', label: 'Group Number' },

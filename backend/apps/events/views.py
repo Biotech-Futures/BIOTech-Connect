@@ -24,6 +24,7 @@ from apps.common.role_names import (
     ROLE_SUPERVISOR,
     ROLE_ADMIN,
 )
+from apps.submissions.services import current_cohort
 from apps.users.models import User
 from apps.common.rbac import is_admin
 
@@ -43,6 +44,10 @@ from .services import (
     set_user_rsvp,
     visible_events_queryset,
 )
+
+
+# Not deleted by hand: still there, or archived by Start new year.
+NOT_DELETED = Q(deleted_at__isnull=True) | Q(archived_at__isnull=False)
 
 
 def _get_event_for_user_or_404(user, event_pk):
@@ -116,8 +121,28 @@ class EventViewSet(viewsets.ModelViewSet):
 
     _WHEN_VALUES = {"upcoming", "past", "all"}
 
+    def _chosen_year(self):
+        """An admin's ``?year=`` on the list: that challenge year's events,
+        with those Start new year archived. None for anyone else."""
+        year = self.request.query_params.get("year") or ""
+        if getattr(self, "action", None) != "list" or not re.fullmatch(r"[0-9]{4}", year):
+            return None
+        return int(year) if is_admin(self.request.user) else None
+
+    @extend_schema(responses=dict)
+    @action(detail=False, methods=["get"], url_path="years")
+    def years(self, request, *args, **kwargs):
+        """GET /years/ — the challenge years an admin can look back at, newest
+        first: this one, and each with events."""
+        if not is_admin(request.user):
+            raise PermissionDenied()
+        current = current_cohort()
+        years = Events.objects.filter(NOT_DELETED).values_list("year", flat=True).distinct()
+        return Response({"current": current, "years": sorted({current, *years}, reverse=True)})
+
     def get_queryset(self):
         action = getattr(self, "action", None)
+        year = self._chosen_year()
         # Restore and admin recovery lists are the only paths that opt into deleted events.
         include_deleted = (
             action == "restore"
@@ -129,7 +154,14 @@ class EventViewSet(viewsets.ModelViewSet):
                 )
             )
         )
-        base_qs = Events.objects.all() if include_deleted else Events.objects.filter(deleted_at__isnull=True)
+        if include_deleted:
+            base_qs = Events.objects.all()
+        elif year is not None:
+            base_qs = Events.objects.filter(NOT_DELETED, year=year)
+        elif action == "retrieve" and is_admin(self.request.user):
+            base_qs = Events.objects.filter(NOT_DELETED)
+        else:
+            base_qs = Events.objects.filter(deleted_at__isnull=True)
         # ?when= only narrows the list; detail/update/destroy keep past
         # events visible so admins can still edit a finished one.
         if action == "list":
@@ -142,7 +174,11 @@ class EventViewSet(viewsets.ModelViewSet):
             if when == "upcoming":
                 base_qs = base_qs.filter(ends_datetime__gte=now)
             elif when == "past":
-                base_qs = base_qs.filter(ends_datetime__lt=now)
+                over = Q(ends_datetime__lt=now)
+                if year is not None:
+                    # One archived before its date is an earlier year's too.
+                    over |= Q(archived_at__isnull=False)
+                base_qs = base_qs.filter(over)
                 # Newest-first paging for the past view.
                 self.pagination_class = EventCursorPaginationDesc
 

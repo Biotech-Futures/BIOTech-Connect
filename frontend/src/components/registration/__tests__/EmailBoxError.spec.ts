@@ -33,6 +33,10 @@ describe('EmailBoxError', () => {
   it('opens the sign-in page with the address filled in, and not in the web address', async () => {
     const { router, wrapper } = await mountAt(MESSAGE)
 
+    // Only "Sign in" is the link.
+    const link = wrapper.get('a')
+    expect(link.text()).toBe('Sign in')
+    expect(link.element.parentElement!.textContent!.replace(/\s+/g, ' ').trim()).toBe(`${MESSAGE} Sign in instead`)
     await wrapper.get('a').trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'))
     await flushPromises()

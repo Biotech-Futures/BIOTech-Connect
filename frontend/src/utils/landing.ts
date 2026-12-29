@@ -18,6 +18,8 @@ export interface LandingAuth {
 }
 
 export const SET_PASSWORD_PATH = '/auth/set-password'
+/** Asks for a student's guardian, and pronouns, when we don't have them, until they answer (router/index.ts). */
+export const PRONOUNS_PATH = '/auth/pronouns'
 export const ADMIN_LANDING_PATH = '/admin'
 export const TICKET_QUEUE_PATH = '/admin/tickets'
 export const SUPPORT_ACCESS_PATH = '/support-access'

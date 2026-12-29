@@ -43,7 +43,7 @@ members' personal interests; Register a student group's page asks for them once 
 sends them as the group's and as every student's own. Supervisor registrations
 retain main's detail lock.
 A student group (`student_team`) has no shared interests of its own: its form asks
-for them once, under the supervisor, and sends them as every member's own. A
+for them once (at least one), under the supervisor, and sends them as every member's own. A
 student joining by a code isn't asked: the server gives them the group's
 (`group_interests`: those of the student who made it).
 
@@ -134,26 +134,20 @@ arrays. CSV source metadata supplies `fileName` and one unique, ordered
 `rowNumbers` entry for each included student. Optional guardian phone/relationship
 details, pronouns, grouping preference and personal interests are retained per student.
 
-### Pronouns, gender and a photo
+### Pronouns and a photo
 
 Asked of whoever is registering themselves: a student (a group's creator, not
 its other members), a mentor or a supervisor. A supervisor or an admin
-registering students is asked each one's gender too, but can leave it blank.
+registering students can give each one's pronouns too, or leave them blank
+(the spreadsheet has no column for them).
 
-- **`pronouns`** is optional: `She/her`, `He/him`, `They/them`, or `Other` with
-  `pronounsOther`, which is what's saved then. A returning person keeps the
-  pronouns already saved when none are sent.
-- **`gender`** is needed, to report on who takes part (`apps/users/gender.py`):
-  `Man or male`, `Woman or female`, `Non-binary`, `Prefer not to answer`, or
-  `I use a different term (please specify)` with `genderOther`, which is what's
-  saved then. The question, its note and these are the Australian Bureau of
-  Statistics' standard question's, word for word (its "they" wording for a
-  student someone else registers). A teammate's is dropped. Anyone registered by
-  someone else is asked with their first password, where the page offers
-  pronouns and a photo too (`needsGender`, and `needs_gender` on `/users/me/`):
-  one their supervisor or an admin gave is filled in, to keep or correct
-  (`gender`, `gender_given`). Only admins see it: on
-  Admin > Users, and as a column and a filter in Admin > Views.
+- **`pronouns`** is needed (`apps/users/pronouns.py`): `She/her`, `He/him`,
+  `They/them`, `Prefer not to answer`, or `Other` (the page says "I use a
+  different term (please specify)") with `pronounsOther`, which is what's saved
+  then. Anyone signed in whose pronouns aren't on file (`needs_pronouns` on
+  `/users/me/`) is asked on a page of their own, right after their first password
+  or signing in, before any other page opens: `POST /api/v1/users/me/pronouns/`. A
+  returning student's own stay over ones someone else gives.
 - **`profilePhoto`** is optional: `{name, type, size}` of the attached file.
 
 Upload student details (`supervisor_csv`) can make groups: rows with the same
@@ -163,8 +157,8 @@ with the same **Group's Area(s) of Interest**. The page sends them as
 again, gives every student in one its areas (the page blanks
 their own), and makes each as Register a student
 group does. A blank Group registers a student on their own, with their own **Area(s)
-of Interest**. **Gender** is optional: a choice, or their own term. A file from
-an older template (no Group or Gender columns) is still taken.
+of Interest**. A file from
+an older template (no Group columns) is still taken.
 `RegistrationStudent.group` says which group a student registered in this way.
 
 Upload student details takes an .xlsx or a CSV. An .xlsx is
@@ -208,6 +202,10 @@ names (on the first student) `ConfirmSupervisorEmailInvalidOverride` and
 `ConfirmSupervisorNameEmailOverride` (an address that looks like a typo of the
 supervisor's name). They never override hard errors. Failures and warnings do not consume links.
 
+A spreadsheet can be checked first without saving anything:
+`POST /api/v1/registration?check=1` with the same request is refused as saving it
+would be, or answers `{"ok": true}`. Only for `supervisor_csv`.
+
 Intake and management lock the current registration-year row before the
 invitation, recheck idempotency after waiting, and save every student, group, receipt
 and consumption in one transaction. A failure on any row or later photo rolls
@@ -234,8 +232,7 @@ JSON in a multipart `request`, with the file as `mentor` (at most one).
       "company": "", "universityYear": "2", "fieldOfStudy": "Bioengineering",
       "interests": ["Biomedical Innovations"],
       "capacity": "3", "motivation": "...",
-      "pronouns": "", "pronounsOther": "",
-      "gender": "Prefer not to answer", "genderOther": "", "profilePhoto": null
+      "pronouns": "They/them", "pronounsOther": "", "profilePhoto": null
     }
   }
 }
@@ -254,7 +251,7 @@ JSON in a multipart `request`, with the file as `mentor` (at most one).
 | `interests` | At least one, at most 100 |
 | `capacity` | `1` to `5`; becomes the mentor's maximum number of groups |
 | `motivation` | Required, 150 words at most (split on spaces, as the form counts them) |
-| `pronouns`, `gender`, `profilePhoto` | See [Pronouns, gender and a photo](#pronouns-gender-and-a-photo) |
+| `pronouns`, `profilePhoto` | See [Pronouns and a photo](#pronouns-and-a-photo) |
 | `availability` | Optional weekly slots `{weekday: "0"-"6" (Monday is 0), start, end}` as `HH:MM`; the form no longer sends them, but they're saved when given |
 
 Unknown fields are refused, including `weeklyHours`, `background` and
@@ -317,8 +314,7 @@ year's, as a returning mentor's does.
     "supervisor": {
       "firstName": "Sam", "lastName": "Teacher", "email": "sam.teacher@example.com",
       "school": "Example High", "relationship": "teacher", "country": "Australia", "state": "NSW",
-      "pronouns": "She/her", "pronounsOther": "",
-      "gender": "Woman or female", "genderOther": "", "profilePhoto": null
+      "pronouns": "She/her", "pronounsOther": "", "profilePhoto": null
     }
   },
   "policiesAgreed": true
@@ -333,7 +329,7 @@ year's, as a returning mentor's does.
 | `relationship` | `teacher` or `parent` |
 | `country` | Required |
 | `state` | Required when the country is Australia |
-| `pronouns`, `gender`, `profilePhoto` | See [Pronouns, gender and a photo](#pronouns-gender-and-a-photo) |
+| `pronouns`, `profilePhoto` | See [Pronouns and a photo](#pronouns-and-a-photo) |
 
 Unknown fields are refused, and each error comes back on its own field
 (`supervisor.<field>`). A supervisor is saved in one transaction:
@@ -342,7 +338,8 @@ Unknown fields are refused, and each error comes back on its own field
   admin activates it, and they sign in as anyone does to register their
   students;
 - the `supervisor` role from now, with **no end date**;
-- a supervisor profile holding the school, their pronouns on their account,
+- a supervisor profile holding the school and teacher or parent (shown on
+  their Profile and in Admin > Users), their pronouns on their account,
   and their photo, if they gave one;
 - teacher or parent kept on their registration as `supervisor_mode` (`school`
   or `parent`), as a student's nominated supervisor's is;
@@ -435,8 +432,7 @@ password** button in their registration email (`registration_by_teammate`,
 apart from a receipt's and lasts until the year's submissions close (Management >
 Submission Deadline), 14 days at least; moving the deadline moves links already
 sent. The page first asks
-`GET /api/v1/registration/password/?token=…` whether the link still works and
-whether the student gives their guardian too (`{needsGuardian, guardian}`).
+`GET /api/v1/registration/password/?token=…` whether the link still works.
 System Emails' previews and test sends carry a sample link that sets no one's
 password. Each of those emails always has the button. A student who already has a
 password (back for a later year) is sent its `_returning` one instead, which says to
@@ -448,13 +444,14 @@ group, or joins one by its code, sets theirs straight away: their
 Anyone without a password can also set one the first time they sign in, as
 before, and someone whose link expired does so. Either way the page is headed
 **Complete your registration** (**Set your password** for an admin or support
-agent). A student without all of their guardian's details (first name, last
-name and email) gives those first, as step 1, then their password as step 2.
-The guardian is saved as the student's profile saves one
-(`save_own_guardian`, as `PUT /api/v1/users/me/guardian/` does, which emails
-the guardian the permission form), then the password is set. From the link,
-`POST /api/v1/registration/password/` takes them as `guardian`; refused, no
-password is set, and the page goes back to step 1.
+agent). It only sets the password.
+
+A student without all of their guardian's details (first name, last name and
+email), unless permission's already given, gives them on the next page, before
+their pronouns (`needs_guardian` and `needs_pronouns` on `/users/me/`): right
+after their first password, or signing in, before any other page opens. The
+guardian is saved as the student's profile saves one
+(`PUT /api/v1/users/me/guardian/`, which emails the guardian the permission form).
 
 The registration form asks only the person filling it in to agree to the
 BIOTech Futures policies, so a student, mentor or supervisor someone else
@@ -597,8 +594,8 @@ the answer has no `jobId` (`disabled`, `closed`, `too_many`); the start request
 fails (any other status, or an unreadable answer); the job becomes `failed`,
 `stalled` or `not_found`; a poll fails or can't be read; the network is down;
 or a secure session can't be set up. After a `disabled` answer the page doesn't
-ask again until it's reloaded. The warning box shows the new warnings like the
-others, labelled "Student email" or "Guardian email".
+ask again until it's reloaded. Any new warning is asked for where the page's
+others are: under its box, or in a spreadsheet's list on Preview.
 
 ### Turning it on
 
@@ -640,7 +637,7 @@ QuickEmailVerification's free sandbox, which answers by the test address used
 ### Each email box, as it's left
 
 Separately from the check above, the page checks each email box as focus
-leaves it (`POST /api/v1/registration/email-check/field/`,
+leaves it, and any not checked yet as its step's Continue is pressed (`POST /api/v1/registration/email-check/field/`,
 `apps/users/email_field_check.py`), with Submit's own checks: format, the
 template's placeholder, an address already used, a guardian or supervisor the
 same as the student, the mailbox (looked up once and kept, so Submit doesn't
@@ -656,18 +653,25 @@ is a warning, confirmed with `ConfirmSchoolOverride`. An address already used
 comes with `sign_in: true` when the account is the same kind as the person
 registering (a student's for `student`, a mentor's for `mentor`, a supervisor's
 for `supervisor_self`) and is active. For someone registering themselves, the
-page then adds a "Sign in instead" link after the message, which opens the
+page then adds "Sign in instead" after the message, whose "Sign in" opens the
 sign-in page with the address filled in. On the page
 (`frontend/src/registration/emailFieldCheck.ts`, through the gateway's
 `checkEmailField`):
 
 - **A hard problem** is the box's error, and its step doesn't go on until the
   address is corrected.
-- **A warning** is shown under the box with a "Yes, this address is correct"
-  tick. The tick is kept while the address is, and goes to Submit as that
-  warning's override, so it isn't asked again.
+- **A warning** is shown under the box, with a tick to confirm it. Its step
+  doesn't go on until every warning on it is ticked, or what it's about is
+  corrected. A tick is kept while the address (or school) and the name with it
+  are, and goes to Submit as that warning's override, so Review has none to tick.
 - **A check that can't be done** (no network, or past the limit) says
-  nothing. Submit still checks.
+  nothing. Submit still checks: its warnings go back to their own boxes, on
+  their steps, to tick there.
+
+A spreadsheet's rows are checked together, as Submit would check them, when
+Preview's Continue is pressed (`?check=1`). Their warnings are listed there, each
+to tick, or all the email ones at once. The ticks are kept by the file's row, so
+leaving one out doesn't move them.
 
 It's limited to `registration_email_field_check` (30 a minute) per person,
 in `REST_FRAMEWORK`'s throttle rates, as each new address can cost a lookup.

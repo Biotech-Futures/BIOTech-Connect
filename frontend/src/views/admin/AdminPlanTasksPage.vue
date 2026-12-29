@@ -2,13 +2,38 @@
   <div class="content-area admin-plan">
     <header class="page-header">
       <h1 class="page-title">Group Plans</h1>
-      <RouterLink to="/admin/plan/progress" class="btn btn-outline">View progress</RouterLink>
       <p class="page-subtitle">
         Build the shared plan every group works through: stages, then the tasks inside them.
       </p>
     </header>
 
     <div class="admin-plan__main">
+      <div class="admin-plan__toolbar">
+        <RouterLink to="/admin/plan/progress" class="btn btn-outline btn-outline--white">View progress</RouterLink>
+        <button
+          v-if="pastYears.length"
+          type="button"
+          class="btn btn-outline"
+          :class="{ 'btn-outline--white': isPast }"
+          data-test="past-plans"
+          :disabled="loadingStages || loadingTasks || busy"
+          @click="togglePast"
+        >
+          <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+          <span>{{ isPast ? 'This Year' : 'Past Years' }}</span>
+        </button>
+        <AppSelect
+          v-if="isPast"
+          id="plan-year-filter"
+          v-model="pastYear"
+          class="admin-plan__past-year app-input"
+          :options="pastYearOptions"
+          :disabled="loadingTasks || busy"
+          aria-label="Challenge year"
+          @change="reloadPlan"
+        />
+      </div>
+
       <p v-if="error" class="admin-plan__error" role="alert">
         <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
         <span>{{ error }}</span>
@@ -20,6 +45,7 @@
           <header class="admin-plan__panel-header">
             <h2 class="admin-plan__panel-title">Stages</h2>
             <button
+              v-if="!isPast"
               type="button"
               class="btn btn-sm btn-primary"
               :disabled="busy"
@@ -48,7 +74,7 @@
                   {{ stageTaskCount(stage.id) }} task{{ stageTaskCount(stage.id) === 1 ? '' : 's' }}
                 </span>
               </button>
-              <div class="admin-plan__stage-actions">
+              <div v-if="!isPast" class="admin-plan__stage-actions">
                 <button
                   type="button"
                   class="btn btn-sm btn-outline"
@@ -75,104 +101,98 @@
 
         <!-- Tasks -->
         <section class="admin-plan__tasks" aria-label="Tasks">
-          <template v-if="stages.length">
-            <AppDataTable
-              :columns="columns"
-              :rows="tableRows"
-              row-key="id"
-              :loading="loadingTasks"
-              :selectable="false"
-              :sort="sortState"
-              :page="page"
-              :page-size="limit"
-              :total-count="totalCount"
-              :max-page-size="PLAN_MAX_PAGE_SIZE"
-              two-line-rows
-              empty-message="No tasks in the plan yet."
-              :action-columns="2"
-              @update:sort="onSortChange"
-              @update:page="onPageChange"
-              @update:page-size="onPageSizeChange"
-            >
-              <template #filters>
-                <div class="admin-plan__filter">
-                  <label class="admin-plan__filter-label" for="plan-stage-filter">Stage</label>
-                  <AppSelect
-                    id="plan-stage-filter"
-                    :model-value="selectedStageId"
-                    :options="stageFilterOptions"
-                    :disabled="loadingTasks || busy"
-                    @change="onStageFilterChange"
-                  />
-                </div>
-              </template>
-              <template #search-side>
-                <button
-                  type="button"
-                  class="btn btn-primary admin-plan__add"
+          <AppDataTable
+            :columns="columns"
+            :rows="tableRows"
+            row-key="id"
+            :loading="loadingTasks"
+            :selectable="false"
+            :sort="sortState"
+            :page="page"
+            :page-size="limit"
+            :total-count="totalCount"
+            :max-page-size="PLAN_MAX_PAGE_SIZE"
+            two-line-rows
+            :empty-message="stages.length ? 'No tasks in the plan yet.' : 'Create a stage first, then add tasks to it.'"
+            :action-columns="2"
+            @update:sort="onSortChange"
+            @update:page="onPageChange"
+            @update:page-size="onPageSizeChange"
+          >
+            <template #filters>
+              <div class="admin-plan__filter">
+                <label class="admin-plan__filter-label" for="plan-stage-filter">Stage</label>
+                <AppSelect
+                  id="plan-stage-filter"
+                  :model-value="selectedStageId"
+                  :options="stageFilterOptions"
                   :disabled="loadingTasks || busy"
-                  @click="openCreateTask"
-                >
-                  <i class="fas fa-plus" aria-hidden="true"></i>
-                  <span>Add Task</span>
-                </button>
-              </template>
+                  @change="onStageFilterChange"
+                />
+              </div>
+            </template>
+            <template v-if="!isPast" #search-side>
+              <button
+                type="button"
+                class="btn btn-primary admin-plan__add"
+                :disabled="loadingTasks || busy || !stages.length"
+                @click="openCreateTask"
+              >
+                <i class="fas fa-plus" aria-hidden="true"></i>
+                <span>Add Task</span>
+              </button>
+            </template>
 
-              <template #cell-name="{ row }">
-                <div class="admin-plan__primary">
-                  <strong>{{ toTask(row).name }}</strong>
-                  <span v-if="toTask(row).description">{{ toTask(row).description }}</span>
-                </div>
-              </template>
+            <template #cell-name="{ row }">
+              <div class="admin-plan__primary">
+                <strong>{{ toTask(row).name }}</strong>
+                <span v-if="toTask(row).description">{{ toTask(row).description }}</span>
+              </div>
+            </template>
 
-              <template #cell-stage="{ row }">
-                {{ stageName(toTask(row).stage_id) }}
-              </template>
+            <template #cell-stage="{ row }">
+              {{ stageName(toTask(row).stage_id) }}
+            </template>
 
-              <template #cell-audience="{ row }">
-                {{ audienceLabel(toTask(row).audience_role) }}
-              </template>
+            <template #cell-audience="{ row }">
+              {{ audienceLabel(toTask(row).audience_role) }}
+            </template>
 
-              <template #cell-mode="{ row }">
-                {{ modeLabel(toTask(row).completion_mode) }}
-                <i
-                  v-if="toTask(row).has_completions"
-                  class="fas fa-lock admin-plan__lock"
-                  title="Audience and mode are locked: a group has recorded this task"
-                  aria-hidden="true"
-                ></i>
-              </template>
+            <template #cell-mode="{ row }">
+              {{ modeLabel(toTask(row).completion_mode) }}
+              <i
+                v-if="toTask(row).has_completions"
+                class="fas fa-lock admin-plan__lock"
+                title="Audience and mode are locked: a group has recorded this task"
+                aria-hidden="true"
+              ></i>
+            </template>
 
-              <template #cell-due="{ row }">
-                {{ formatPlanDate(toTask(row).due_date) }}
-              </template>
+            <template #cell-due="{ row }">
+              {{ formatPlanDate(toTask(row).due_date) }}
+            </template>
 
-              <template #actions="{ row, column }">
-                <button
-                  v-if="column === 0"
-                  type="button"
-                  class="btn btn-sm btn-outline"
-                  :disabled="loadingTasks || busy"
-                  @click.stop="openEditTask(toTask(row))"
-                >
-                  Edit
-                </button>
-                <button
-                  v-else
-                  type="button"
-                  class="btn btn-sm btn-outline"
-                  :disabled="loadingTasks || busy"
-                  @click.stop="openDeleteTask(toTask(row))"
-                >
-                  Delete
-                </button>
-              </template>
-            </AppDataTable>
-          </template>
-
-          <p v-else-if="!loadingStages" class="admin-plan__empty admin-plan__empty--panel" role="status">
-            Create a stage first, then add tasks to it.
-          </p>
+            <template v-if="!isPast" #actions="{ row, column }">
+              <button
+                v-if="column === 0"
+                type="button"
+                class="btn btn-sm btn-outline"
+                :disabled="loadingTasks || busy"
+                @click.stop="openEditTask(toTask(row))"
+              >
+                Edit
+              </button>
+              <button
+                v-else
+                type="button"
+                class="btn btn-sm btn-outline"
+                :disabled="loadingTasks || busy"
+                @click.stop="openDeleteTask(toTask(row))"
+              >
+                Delete
+              </button>
+            </template>
+          </AppDataTable>
         </section>
       </div>
 
@@ -253,6 +273,7 @@ import {
   type AdminPlanTaskPayload,
   type AdminPlanTaskSortBy
 } from '@/utils/adminAPI'
+import { usePastYear } from '@/composables/admin/usePastYear'
 import { logApiError } from '@/utils/apiError'
 import { DATA_TABLE_TWO_LINE_ROW_HEIGHT, fitPageSize, serverPageLimit } from '@/utils/dataTable'
 import { formatShortDate } from '@/utils/date'
@@ -348,7 +369,7 @@ const formatPlanDate = (value: string | null) => (value ? formatShortDate(value,
 const loadStages = async () => {
   loadingStages.value = true
   try {
-    stages.value = await fetchAdminPlanStages()
+    stages.value = await fetchAdminPlanStages(yearParam.value)
     if (
       selectedStageId.value !== ALL_STAGES &&
       !stages.value.some((stage) => String(stage.id) === String(selectedStageId.value))
@@ -373,8 +394,10 @@ const loadTasks = async () => {
       limit: serverPageLimit(limit.value),
       sortBy: sortState.value.key as AdminPlanTaskSortBy,
       sortOrder: sortState.value.direction,
-      stage_id: typeof selectedStageId.value === 'number' ? selectedStageId.value : undefined
+      stage_id: typeof selectedStageId.value === 'number' ? selectedStageId.value : undefined,
+      year: yearParam.value
     })
+    pastYears.value = data.past_years ?? []
     tasks.value = data.items
     totalCount.value = data.total
   } catch (loadError) {
@@ -391,6 +414,14 @@ const reloadTasksFromFirstPage = () => {
   page.value = 1
   void loadTasks()
 }
+
+// Looking back at an earlier challenge year's plan, to look at only.
+const reloadPlan = () => {
+  selectedStageId.value = ALL_STAGES
+  void loadStages()
+  reloadTasksFromFirstPage()
+}
+const { pastYear, pastYears, pastYearOptions, isPast, yearParam, togglePast } = usePastYear(reloadPlan)
 
 const selectStage = (stageId: number) => {
   selectedStageId.value = selectedStageId.value === stageId ? ALL_STAGES : stageId
@@ -548,6 +579,25 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.admin-plan__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.admin-plan__toolbar .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  /* A button's, so the link is as tall as one. */
+  line-height: normal;
+}
+
+.admin-plan__past-year {
+  width: 7rem;
+}
+
 .admin-plan__main {
   display: flex;
   flex-direction: column;
@@ -712,14 +762,6 @@ onMounted(async () => {
   color: var(--text-muted);
   font-size: 0.9rem;
   padding: 0.6rem 0.1rem;
-}
-
-.admin-plan__empty--panel {
-  border: 1px dashed var(--border-light);
-  border-radius: 10px;
-  padding: 1.5rem;
-  text-align: center;
-  background-color: var(--white);
 }
 
 @media (max-width: 900px) {

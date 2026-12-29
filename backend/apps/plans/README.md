@@ -22,6 +22,9 @@ memberships = active_audience_memberships(groups.values_list("id", flat=True))
   reporting queries do not inherit display-order columns. Build reporting from
   an unordered queryset; use `.order_by()` first if reusing a display queryset.
 - `PlanTask.objects.active()` excludes both deleted tasks and deleted stages.
+- Start new year (Management > New Year) archives every stage and task
+  (`deleted_at` and `archived_at`), so each year's plan is made afresh. Ticks stay
+  on record. `year` on both is the challenge year they were made in, as a group's is.
 - Audience values: `student`, `mentor`, `supervisor`; modes: `per_person` (default),
   `per_group`. A nullable `DateField` stores date-only due dates.
 - Individual records use `(task, group, user)`; shared records use a null user and

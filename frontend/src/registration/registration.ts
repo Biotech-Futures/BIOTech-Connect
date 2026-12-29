@@ -1,4 +1,4 @@
-import { genderFromText, type GenderAnswer } from '@/utils/gender'
+import type { PronounAnswer } from '@/utils/pronouns'
 export const REGISTRATION_JOURNEYS = [
   'student_individual',
   'student_team',
@@ -35,7 +35,6 @@ export const CSV_HEADERS = [
   'year_level',
   'country',
   'state',
-  'gender',
   'interests',
   'guardian_first_name',
   'guardian_last_name',
@@ -43,9 +42,9 @@ export const CSV_HEADERS = [
 ] as const
 
 
-// The columns templates had before groups and gender: still taken, with no
+// The columns templates had before groups: still taken, with no
 // one in a group.
-const OLD_CSV_HEADERS = CSV_HEADERS.filter((header) => !['group', 'group_interests', 'gender'].includes(header))
+const OLD_CSV_HEADERS = CSV_HEADERS.filter((header) => !['group', 'group_interests'].includes(header))
 
 export const MAX_CSV_ROWS = 1000
 // How many students share a value in Group, as Register a student group takes.
@@ -72,7 +71,6 @@ export const CSV_HEADER_LABELS: Record<CsvHeader, string> = {
   year_level: 'Year Level',
   country: 'Country',
   state: 'State',
-  gender: 'Gender',
   interests: 'Area(s) of Interest',
   guardian_first_name: 'Guardian First Name',
   guardian_last_name: 'Guardian Last Name',
@@ -94,23 +92,15 @@ export interface PhotoMetadata {
   size: number
 }
 
-/** Asked of anyone registering themselves: their gender, and
- *  if they like their pronouns and a photo. */
-export interface AboutYou extends GenderAnswer {
-  pronouns: string
-  /** Their own words, when they chose Other. */
-  pronounsOther: string
+/** Asked of anyone registering themselves: their pronouns, and a photo if
+ *  they like. */
+export interface AboutYou extends PronounAnswer {
   profilePhoto: PhotoMetadata | null
 }
-
-/** Those as they're sent with a first password; a photo goes on its own. */
-export type AboutYouAnswers = Omit<AboutYou, 'profilePhoto'>
 
 const createAboutYou = (): AboutYou => ({
   pronouns: '',
   pronounsOther: '',
-  gender: '',
-  genderOther: '',
   profilePhoto: null,
 })
 
@@ -624,11 +614,6 @@ const csvRowCategory = (
     fieldErrors.group = 'Enter a group, or use Area(s) of Interest for a student on their own.'
   }
 
-  // Optional: a choice, or their own term, which is said so a typo is seen.
-  const gender = genderFromText(values.gender)
-  if (gender.error) fieldErrors.gender = gender.error
-  else if (gender.genderOther) reviewIssues.push(`Gender will be saved as “${gender.genderOther}”, in their own words.`)
-
   const required: Array<[CsvHeader, string]> = [
     ['first_name', 'First name is required.'],
     ['last_name', 'Last name is required.'],
@@ -801,7 +786,6 @@ const exampleStudent = (firstName: string, columns: Partial<Record<CsvHeader, st
   year_level: '10',
   country: 'Australia',
   state: 'NSW',
-  gender: '',
   interests: '',
   guardian_first_name: '',
   guardian_last_name: '',
@@ -817,7 +801,6 @@ const EXAMPLE_GROUP = { group: 'Team A', group_interests: 'Biomedical Innovation
 export const CSV_EXAMPLE_ROWS: Record<CsvHeader, string>[] = [
   exampleStudent('Alex', {
     ...EXAMPLE_GROUP,
-    gender: 'Woman or female',
     guardian_first_name: 'Pat',
     guardian_last_name: 'Example',
     guardian_email: 'pat.example@family.invalid',

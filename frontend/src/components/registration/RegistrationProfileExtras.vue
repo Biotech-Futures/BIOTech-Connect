@@ -1,28 +1,17 @@
 <template>
-  <!-- Gender, pronouns and a profile photo, for whoever is registering
-       themselves: a student, a mentor or a supervisor; and for anyone
-       someone else registered, with their first password. All but gender are
-       optional. -->
+  <!-- Pronouns and a profile photo (optional), for whoever is registering
+       themselves: a student, a mentor or a supervisor. -->
   <div class="profile-extras">
     <div class="profile-extras__grid">
-      <GenderFields
-        :id="safePrefix"
-        v-model:gender="gender"
-        v-model:gender-other="genderOther"
-        :errors="{ gender: fieldError('gender'), genderOther: fieldError('genderOther') }"
+      <RegistrationTextField
+        :id="fieldId('pronouns')"
+        v-model="pronouns"
+        label="Pronouns"
+        :options="PRONOUN_SELECT_OPTIONS"
+        placeholder="Select pronouns"
+        :error="fieldError('pronouns')"
+        required
       />
-      <label class="select-field">
-        <span>Pronouns <small>(Optional)</small></span>
-        <AppSelect
-          :id="fieldId('pronouns')"
-          class="app-input"
-          :model-value="pronouns"
-          :options="PRONOUN_SELECT_OPTIONS"
-          placeholder="Select pronouns"
-          clearable
-          @update:model-value="(value) => (pronouns = String(value ?? ''))"
-        />
-      </label>
       <RegistrationTextField
         v-if="pronouns === 'Other'"
         :id="fieldId('pronounsOther')"
@@ -36,18 +25,33 @@
 
     <div class="photo-field">
       <div class="photo-field__copy">
-        <label :for="fieldId('profilePhoto')">Profile photo <small>(Optional)</small></label>
-        <p>
-          JPG, PNG, or WebP, up to 5 MB. The image is uploaded when you {{ uploadedWhen }}.
-        </p>
-        <input
-          :id="fieldId('profilePhoto')"
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          :aria-invalid="Boolean(fieldError('profilePhoto'))"
-          :aria-describedby="fieldError('profilePhoto') ? `${fieldId('profilePhoto')}-error` : undefined"
-          @change="onPhotoChange"
-        />
+        <span :id="`${fieldId('profilePhoto')}-label`" class="photo-field__label"
+          >Profile photo <small>(Optional)</small></span
+        >
+        <p>JPG, PNG, or WebP, up to 5 MB.</p>
+        <!-- A button of our own: the browser's opens from its "No file chosen" too. -->
+        <div class="photo-field__choose">
+          <button
+            :id="`${fieldId('profilePhoto')}-button`"
+            type="button"
+            class="btn btn-outline btn-sm"
+            :aria-labelledby="`${fieldId('profilePhoto')}-label ${fieldId('profilePhoto')}-button`"
+            :aria-invalid="Boolean(fieldError('profilePhoto'))"
+            :aria-describedby="fieldError('profilePhoto') ? `${fieldId('profilePhoto')}-error` : undefined"
+            @click="photoInput?.click()"
+          >
+            Choose File
+          </button>
+          <span>{{ previewUrl ? photoName || 'Photo chosen' : 'No file chosen' }}</span>
+          <input
+            :id="fieldId('profilePhoto')"
+            ref="photoInput"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            hidden
+            @change="onPhotoChange"
+          />
+        </div>
         <span
           v-if="fieldError('profilePhoto')"
           :id="`${fieldId('profilePhoto')}-error`"
@@ -65,10 +69,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
-import AppSelect from '@/components/AppSelect.vue'
-import GenderFields from '@/components/registration/GenderFields.vue'
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
 import { PRONOUN_SELECT_OPTIONS } from '@/utils/pronouns'
 
@@ -78,10 +80,8 @@ const props = withDefaults(
     prefix: string
     errors: Record<string, string>
     previewUrl?: string
-    /** What uploads the photo: "submit registration". */
-    uploadedWhen?: string
   }>(),
-  { previewUrl: '', uploadedWhen: 'submit registration' },
+  { previewUrl: '' },
 )
 
 const emit = defineEmits<{
@@ -90,16 +90,21 @@ const emit = defineEmits<{
 }>()
 const pronouns = defineModel<string>('pronouns', { required: true })
 const pronounsOther = defineModel<string>('pronounsOther', { required: true })
-const gender = defineModel<string>('gender', { required: true })
-const genderOther = defineModel<string>('genderOther', { required: true })
 
 const safePrefix = computed(() => props.prefix.replace(/[^a-zA-Z0-9_-]/g, '-'))
 const fieldId = (field: string) => `${safePrefix.value}-${field}`
 const fieldError = (field: string) => props.errors[`${props.prefix}.${field}`]
 
+const photoInput = ref<HTMLInputElement | null>(null)
+const photoName = ref('')
 const onPhotoChange = (event: Event) => {
-  const file = (event.target as HTMLInputElement).files?.[0]
-  if (file) emit('photo-selected', file)
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  photoName.value = file.name
+  emit('photo-selected', file)
+  // So the same photo can be chosen again once it's removed.
+  input.value = ''
 }
 </script>
 
@@ -115,50 +120,6 @@ const onPhotoChange = (event: Event) => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
-}
-
-.select-field {
-  display: grid;
-  align-content: start;
-  gap: 7px;
-}
-
-.select-field > span {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  color: var(--registration-ink);
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-.select-field small {
-  color: var(--registration-muted);
-  font-size: 0.78rem;
-  font-weight: 500;
-}
-
-/* The shared box (app-input), as the text boxes beside it, in
-   registration's colours. */
-.app-select {
-  border-color: var(--registration-field-line);
-  outline: none;
-  background: var(--white);
-  color: var(--registration-ink);
-}
-
-.app-select:focus-within {
-  border-color: var(--registration-green);
-  box-shadow: 0 0 0 3px rgba(8, 116, 90, 0.14);
-}
-
-/* Its border and soft ring only: no outline. */
-.select-field .app-select:has(.app-select__input:focus-visible) {
-  outline: none;
-}
-
-.app-select:has([aria-invalid='true']) {
-  border-color: #a93732;
 }
 
 .profile-extras__error {
@@ -179,7 +140,7 @@ const onPhotoChange = (event: Event) => {
   gap: 7px;
 }
 
-.photo-field__copy > label {
+.photo-field__label {
   color: var(--registration-ink);
   font-size: 0.9rem;
   font-weight: 600;
@@ -197,24 +158,22 @@ const onPhotoChange = (event: Event) => {
   line-height: 1.45;
 }
 
-input[type='file'] {
-  max-width: 100%;
+.photo-field__choose {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--registration-muted);
-  font: inherit;
   font-size: 0.82rem;
 }
 
-input[type='file']::file-selector-button {
+.photo-field__choose span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.photo-field__choose button {
+  flex: 0 0 auto;
   min-height: 44px;
-  margin-right: 10px;
-  padding: 0 13px;
-  border: 1px solid var(--registration-field-line);
-  border-radius: 4px;
-  background: var(--white);
-  color: var(--registration-green-dark);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
 }
 
 .photo-field__preview {

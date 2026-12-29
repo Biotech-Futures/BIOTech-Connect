@@ -78,6 +78,10 @@
         </ul>
       </div>
       <p class="year__hint">
+        Admins can look at past years' events, announcements, users, groups, tasks, role tasks and
+        group plans, but can't edit them except for users and groups data.
+      </p>
+      <p class="year__hint">
         It can be started from 1 September, once submissions have closed and no email is
         sending. If an email is sending, it waits for it to finish first. Nothing is deleted.
         What's archived stays on record.
@@ -178,7 +182,7 @@ const steps: { title: string; steps: string[] }[] = [
   {
     title: 'People and Groups',
     steps: [
-      'Deactivates all student, mentor and supervisor accounts and signs them out. Admins stay active. Accounts are reactivated only by registering again.',
+      'Deactivates all student, mentor and supervisor accounts and signs them out. Admins stay active. Accounts can be reactivated by registering again.',
       'Archives all groups. Groups start with the new year and new groups start again from BTF01.',
       'The 3 Guardian tables show only students registered or reactivated in the new challenge year.'
     ]
@@ -193,9 +197,10 @@ const steps: { title: string; steps: string[] }[] = [
   {
     title: 'Management',
     steps: [
-      'Archives all role tasks.',
+      'Archives all tasks, role tasks.',
+      'Archives all group plans.',
       'Resets the sent progress of every email.',
-      'Clears these dates: Registration Start and End, Challenge Start, Pages Visibility, Submission Deadline, Symposium (with Confirm Attendance and Slides Due) and Results (Survey Closes).',
+      'Clears these dates: Registration Start and End, Challenge Start, Pages Visibility, Submission Deadline, Finalist Submissions Deadline, Symposium (with Confirm Attendance and Slides Due) and Results (Survey Closes).',
       "Archives late registration links, extensions, slot allocations, marks and certificates. Resets each supervisor's late registration permission and resource visibility.",
       'Clears the Symposium registration link and the feedback survey link.'
     ]
@@ -243,6 +248,7 @@ const COUNTED: [key: string, one: string, many: string][] = [
   ['groups', 'group archived', 'groups archived'],
   ['tasks', 'task archived', 'tasks archived'],
   ['role_tasks', 'role task archived', 'role tasks archived'],
+  ['plan_tasks', 'group plan task archived', 'group plan tasks archived'],
   ['events', 'event archived', 'events archived'],
   ['announcements', 'announcement archived', 'announcements archived'],
   ['resources', 'resource hidden', 'resources hidden'],

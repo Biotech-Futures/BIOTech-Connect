@@ -1,3 +1,4 @@
+from functools import partial
 import logging
 from django.contrib.auth import update_session_auth_hash
 from django.db.models import Q
@@ -52,6 +53,9 @@ from apps.admin.services.known_university import (
     rename_known_university,
 )
 from apps.admin.services.plan_progress import get_plan_progress
+from .services.group import add_past_members, remove_past_member, rename_past_group
+from .services.past_users import past_mentors, query_past_user, query_past_users, update_past_user
+from .services.past_years import PAST_PERSON, chosen_year, past_people, people_past_years
 from apps.admin.services.plan_stage import (
     create_plan_stage,
     delete_plan_stage,
@@ -135,8 +139,10 @@ class UserListCreateView(APIView):
         active = request.query_params.get("active")
         if active is not None:
             active = active.lower() == "true"
-        result = query_users(
-            requesting_user=request.user,
+        year = chosen_year(request.query_params.get("year"))
+        # An earlier challenge year's people are listed as they were then.
+        query = partial(query_users, requesting_user=request.user) if year is None else partial(query_past_users, year)
+        result = query(
             page=int(request.query_params.get("page", 1)),
             limit=int(request.query_params.get("limit", 10)),
             search=request.query_params.get("search"),
@@ -147,6 +153,7 @@ class UserListCreateView(APIView):
             in_group=request.query_params.get("inGroup"),
             sort_by=request.query_params.get("sortBy", "createdAt"),
             sort_order=request.query_params.get("sortOrder", "desc"),
+            **({"this_year": request.query_params.get("thisYear") == "true"} if year is None else {}),
         )
         return Response(result)
 
@@ -180,13 +187,19 @@ class UserDetailView(APIView):
     permission_classes = [IsAuthenticated, IsAdminScoped]
 
     def get(self, request, user_id):
-        result = query_user_by_id(int(user_id))
+        year = chosen_year(request.query_params.get("year"))
+        result = query_user_by_id(int(user_id)) if year is None else query_past_user(int(user_id), year)
         code = status.HTTP_200_OK if result.get(
             "data") else status.HTTP_404_NOT_FOUND
         return Response(result, status=code)
 
     def put(self, request, user_id):
-        result = update_user(int(user_id), request.data, initiated_by=request.user)
+        # ``?year=``: what was kept of them in an earlier challenge year.
+        year = chosen_year(request.query_params.get("year"))
+        result = (
+            update_user(int(user_id), request.data, initiated_by=request.user) if year is None
+            else update_past_user(int(user_id), year, request.data, initiated_by=request.user)
+        )
         code = status.HTTP_200_OK if result.get(
             "data") else status.HTTP_400_BAD_REQUEST
         return Response(result, status=code)
@@ -243,6 +256,8 @@ class UserProfileImageView(APIView):
         user = self._user(user_id)
         if user is None:
             return Response({"msg": "User not found", "data": None}, status=status.HTTP_404_NOT_FOUND)
+        if past_people([user.pk]):
+            return Response({"msg": PAST_PERSON, "data": None}, status=status.HTTP_400_BAD_REQUEST)
         image = request.FILES.get("image")
         if image is None:
             return Response({"msg": "Choose a photo to upload.", "data": None}, status=status.HTTP_400_BAD_REQUEST)
@@ -253,6 +268,8 @@ class UserProfileImageView(APIView):
         user = self._user(user_id)
         if user is None:
             return Response({"msg": "User not found", "data": None}, status=status.HTTP_404_NOT_FOUND)
+        if past_people([user.pk]):
+            return Response({"msg": PAST_PERSON, "data": None}, status=status.HTTP_400_BAD_REQUEST)
         remove_profile_image(user=user)
         return self._changed(request, user, "removed")
 
@@ -265,6 +282,8 @@ class UserSuperviseesView(APIView):
     def post(self, request, user_id):
         from apps.admin.services.supervisees import change_supervisees
 
+        if past_people([int(user_id)]):
+            return Response({"msg": PAST_PERSON, "data": None}, status=status.HTTP_400_BAD_REQUEST)
         result = change_supervisees(int(user_id), request.data, initiated_by=request.user)
         if result.get("data") is not None:
             return Response(result)
@@ -288,6 +307,8 @@ class UserGuardianConsentRequestView(APIView):
     permission_classes = [IsAuthenticated, IsAdminScoped]
 
     def post(self, request, user_id):
+        if past_people([int(user_id)]):
+            return Response({"msg": PAST_PERSON, "data": None}, status=status.HTTP_400_BAD_REQUEST)
         result = guardian_consent.send_guardian_consent_request(int(user_id), initiated_by=request.user)
         return Response(result, status=GUARDIAN_CONSENT_STATUS_CODES[result["status"]])
 
@@ -472,6 +493,7 @@ class GroupListView(APIView):
             requesting_user=request.user,
             sort_by=request.query_params.get("sortBy", "createdAt"),
             sort_order=request.query_params.get("sortOrder", "desc"),
+            year=chosen_year(request.query_params.get("year")),
         )
         return Response(result)
 
@@ -505,10 +527,11 @@ class GroupDetailView(APIView):
     """PUT /api/v1/group/{id} - Update group"""
 
     def put(self, request, group_id):
-        result = update_group(
-            group_id,
-            name=request.data.get("name"),
-            initiated_by=request.user,
+        year = chosen_year(request.query_params.get("year"))
+        name = request.data.get("name")
+        result = (
+            update_group(group_id, name=name, initiated_by=request.user) if year is None
+            else rename_past_group(group_id, year, name, initiated_by=request.user)
         )
         code = status.HTTP_200_OK if result.get(
             "data") else status.HTTP_400_BAD_REQUEST
@@ -601,12 +624,29 @@ class GroupMessageDetailView(APIView):
         return Response(result, status=code)
 
 
+class PastGroupMembersView(APIView):
+    """POST /api/v1/group/{id}/members/?year= {userIds}: put students of an
+    earlier challenge year in one of its groups"""
+    permission_classes = [IsAuthenticated, IsAdminScoped]
+
+    def post(self, request, group_id):
+        year = chosen_year(request.query_params.get("year"))
+        if year is None:
+            return Response({"msg": "Choose a year", "data": None}, status=status.HTTP_400_BAD_REQUEST)
+        result = add_past_members(group_id, year, request.data.get("userIds"), initiated_by=request.user)
+        return Response(result, status=status.HTTP_200_OK if result["data"] else status.HTTP_400_BAD_REQUEST)
+
+
 class GroupMemberRemoveView(APIView):
     """DELETE /api/v1/group/{id}/members/{userId} - Remove a student from a group"""
     permission_classes = [IsAuthenticated, IsAdminScoped]
 
     def delete(self, request, group_id, user_id):
-        result = remove_group_member(group_id, int(user_id), initiated_by=request.user)
+        year = chosen_year(request.query_params.get("year"))
+        result = (
+            remove_group_member(group_id, int(user_id), initiated_by=request.user) if year is None
+            else remove_past_member(group_id, year, int(user_id), initiated_by=request.user)
+        )
         code = status.HTTP_200_OK if result.get(
             "data") else status.HTTP_404_NOT_FOUND
         return Response(result, status=code)
@@ -1255,8 +1295,13 @@ class MentorListView(APIView):
     permission_classes = [IsAuthenticated, IsAdminScoped]
 
     def get(self, request):
-        mentors = get_mentor_list(requesting_user=request.user)
-        return Response({"msg": "Mentors retrieved successfully", "data": mentors})
+        year = chosen_year(request.query_params.get("year"))
+        mentors = past_mentors(year) if year is not None else get_mentor_list(
+            requesting_user=request.user, this_year=request.query_params.get("thisYear") == "true",
+        )
+        return Response({
+            "msg": "Mentors retrieved successfully", "data": mentors, "past_years": people_past_years(),
+        })
 
 
 class MentorActiveStatusUpdateView(APIView):
@@ -1412,6 +1457,7 @@ class AdminTaskListCreateView(APIView):
             sort_by=request.query_params.get("sortBy", "createdAt"),
             sort_order=request.query_params.get("sortOrder", "desc"),
             search=(request.query_params.get("search") or "").strip() or None,
+            year=query.validated_data["year"],
         )
         return Response(result)
 
@@ -1479,6 +1525,8 @@ class AdminRoleTaskListCreateView(APIView):
             limit=query.validated_data["limit"],
             sort_by=request.query_params.get("sortBy", "createdAt"),
             sort_order=request.query_params.get("sortOrder", "desc"),
+            search=(request.query_params.get("search") or "").strip() or None,
+            year=query.validated_data["year"],
         )
         return Response(result)
 
@@ -2109,7 +2157,7 @@ class AdminPlanStageListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsAdminScoped]
 
     def get(self, request):
-        return Response(list_plan_stages())
+        return Response(list_plan_stages(year=chosen_year(request.query_params.get("year"))))
 
     def post(self, request):
         result, code = create_plan_stage(request.data, actor=request.user)
@@ -2134,7 +2182,7 @@ class AdminPlanStageDetailView(APIView):
 
 class AdminPlanTaskListCreateView(APIView):
     """GET/POST /api/v1/admin/plan-task/ — paginated task list / create task.
-    GET accepts ``?page=&limit=&sortBy=position|name|due|createdAt&sortOrder=asc|desc``
+    GET accepts ``?page=&limit=&sortBy=position|name|due|createdAt&sortOrder=asc|desc&year=``
     and rejects invalid query values with 400."""
 
     permission_classes = [IsAuthenticated, IsAdminScoped]
@@ -2146,6 +2194,7 @@ class AdminPlanTaskListCreateView(APIView):
             sort_by=request.query_params.get("sortBy"),
             sort_order=request.query_params.get("sortOrder"),
             stage_id=request.query_params.get("stage_id"),
+            year=chosen_year(request.query_params.get("year")),
         )
         return Response(result, status=code)
 

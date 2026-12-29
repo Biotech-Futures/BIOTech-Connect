@@ -25,6 +25,8 @@ export interface BackendEvent {
   accepted_count?: number
   waitlist_count?: number
   accepted?: boolean
+  /** Set on a listed event only when Start new year archived it. */
+  deleted_at?: string | null
   target_groups?: number[]
   target_roles?: number[]
 }
@@ -45,6 +47,8 @@ export interface EventListParams {
   rsvp_status?: EventRsvpStatus | EventRsvpStatus[] | string
   user?: number
   group?: number
+  /** An admin's: that challenge year's, with those Start new year archived. */
+  year?: number
   ordering?: 'start_datetime' | '-start_datetime' | 'ends_datetime' | '-ends_datetime'
 }
 
@@ -108,6 +112,7 @@ const eventListUrl = (params: EventListParams = {}) => {
   appendParam(query, 'rsvp_status', params.rsvp_status)
   appendParam(query, 'user', params.user)
   appendParam(query, 'group', params.group)
+  appendParam(query, 'year', params.year)
   appendParam(query, 'ordering', params.ordering || 'start_datetime')
 
   return `${EVENTS_API_BASE}/?${query.toString()}`
@@ -137,6 +142,13 @@ export const fetchEvents = async (
     )
   }
 
+  return res.json()
+}
+
+/** The challenge years an admin can look back at, newest first, and this one. */
+export const fetchEventYears = async (): Promise<{ current: number; years: number[] }> => {
+  const res = await fetch(`${EVENTS_API_BASE}/years/`, { method: 'GET', credentials: 'include', headers: authHeaders() })
+  if (!res.ok) throw await apiErrorFromResponse(res, 'Failed to fetch the years')
   return res.json()
 }
 

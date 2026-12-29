@@ -7,7 +7,6 @@ import {
   type StudentDetails,
   type RegistrationIntakeJourney,
 } from './registration'
-import { genderFromText } from '@/utils/gender'
 import type { RegistrationRequest } from './registrationGateway'
 
 /** Each warning's override, and the student field (under students.N) its
@@ -175,7 +174,6 @@ export const buildProductionRegistrationRequest = (
         return request.payload.rows.map(({ values }) => {
           // In a group, the group's areas (sent with it) are theirs.
           const interests = values.group ? values.group_interests : values.interests
-          const { gender, genderOther } = genderFromText(values.gender)
           const { emailConfirm: _confirmation, ...defaults } = createStudent({
             deferGuardian: true,
           })
@@ -196,8 +194,6 @@ export const buildProductionRegistrationRequest = (
             country: values.country,
             state: values.state,
             // As the options name them.
-            gender,
-            genderOther,
             interests: parseRegistrationInterests(interests).map(
               (interest) => interestOption(interest) ?? interest,
             ),

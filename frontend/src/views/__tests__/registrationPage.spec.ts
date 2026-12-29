@@ -2,7 +2,6 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { GENDER_OTHER } from '@/utils/gender'
 import RegistrationPage from '@/views/RegistrationPage.vue'
 import pageSource from '@/views/RegistrationPage.vue?raw'
 import globalCss from '@/assets/main.css?raw'
@@ -575,7 +574,7 @@ describe('canonical registration intake', () => {
     expect(forms.supervisorIndividual.student.interests).toEqual(['Water & Energy Tech'])
   })
 
-  it("asks a supervisor for each student's gender under their country and state, if they know it", async () => {
+  it("asks a supervisor for each student's pronouns under their country and state, if they know them", async () => {
     for (const [title, step, prefix] of [
       ['Register one student', 0, 'supervisorIndividual-student'],
       ['Register a student group', 1, 'supervisorGroup-students-1'],
@@ -586,30 +585,20 @@ describe('canonical registration intake', () => {
         currentStep: number
         validateCurrentStep: () => boolean
         errors: Record<string, string>
-        forms: {
-          supervisorIndividual: { student: { gender: string } }
-          supervisorGroup: { students: { gender: string }[] }
-        }
       }
       setup.currentStep = step
       await wrapper.vm.$nextTick()
-      const label = wrapper.get(`#${prefix}-gender-label`).text()
-      expect(label).toContain('How do they describe their gender?')
-      expect(label).toContain('(Optional)')
       const html = wrapper.html()
-      const [state, gender, guardian] = [`${prefix}-state`, `${prefix}-gender`, 'Add guardian contact'].map((text) =>
-        text.startsWith('Add') ? html.indexOf(text, html.indexOf(`${prefix}-gender`)) : html.indexOf(text),
-      )
-      expect(state).toBeLessThan(gender!)
-      expect(gender).toBeLessThan(guardian!)
-      // Left blank it's fine; half answered it isn't.
-      const field = `${prefix.replace(/-/g, '.')}.genderOther`
+      expect(html.indexOf(`${prefix}-state`)).toBeLessThan(html.indexOf(`${prefix}-pronouns`))
+      expect(html.indexOf(`${prefix}-pronouns`)).toBeLessThan(html.lastIndexOf('Add guardian contact'))
+      expect(wrapper.get(`#${prefix}-pronouns-label`).text()).toBe('Pronouns (Optional)')
+      // Left blank it's fine; half given it isn't.
+      const field = `${prefix.replace(/-/g, '.')}.pronounsOther`
       setup.validateCurrentStep()
-      expect(Object.keys(setup.errors).filter((key) => key.includes('gender'))).toEqual([])
-      const student = step ? setup.forms.supervisorGroup.students[1]! : setup.forms.supervisorIndividual.student
-      student.gender = 'I use a different term (please specify)'
+      expect(Object.keys(setup.errors).filter((key) => key.includes('pronouns'))).toEqual([])
+      await pickAppSelect(wrapper, `#${prefix}-pronouns`, 'They use a different term (please specify)')
       setup.validateCurrentStep()
-      expect(setup.errors[field]).toBe('Enter the term they use.')
+      expect(setup.errors[field]).toBe('Enter their pronouns.')
       wrapper.unmount()
     }
   })
@@ -828,7 +817,7 @@ describe('canonical registration intake', () => {
       forms: { mentor: Record<string, string> }
     }
     Object.assign(setup.forms.mentor, {
-      gender: 'Prefer not to answer', affiliation: 'undergraduate',
+      pronouns: 'Prefer not to answer', affiliation: 'undergraduate',
       institution: 'The University of Sydney',
       universityYear: '2',
       fieldOfStudy: 'Engineering',
@@ -875,7 +864,7 @@ describe('canonical registration intake', () => {
     // Contact, Affiliation, Mentoring, Checks, Review.
     expect(wrapper.findAll('.step-navigation li').map((step) => step.text())).toEqual([
       expect.stringContaining('Contact'),
-      expect.stringContaining('Affiliation'),
+      expect.stringContaining('Affiliation & profile'),
       expect.stringContaining('Mentoring'),
       expect.stringContaining('Checks'),
       expect.stringContaining('Review'),
@@ -974,7 +963,7 @@ describe('canonical registration intake', () => {
     const block = wrapper.get('.group-code')
     expect(block.get('.group-code__value').text()).toBe('482915')
     expect(block.text()).toContain('Save this code for future reference and share it with your teammates.')
-    expect(block.text()).toContain("It's held for you until the challenge starts.")
+    expect(block.text()).toContain('Your teammates can use it once you have finished registering.')
     // Before the group's interests.
     const html = wrapper.html()
     expect(html.indexOf('group-code')).toBeLessThan(html.indexOf('Group members'))
@@ -1081,7 +1070,7 @@ describe('canonical registration intake', () => {
       yearLevel: '10',
       country: 'Australia',
       state: 'NSW',
-      gender: 'Woman or female',
+      pronouns: 'She/her',
     })
     setup.changeJourney()
     await wrapper.vm.$nextTick()
@@ -1264,11 +1253,11 @@ describe('canonical registration intake', () => {
     expect(html.indexOf('studentTeam-creator-state')).toBeLessThan(
       html.indexOf('studentTeam-creator-guardian-firstName'),
     )
-    // Their gender, pronouns and photo between the two.
-    const extras = ['gender', 'pronouns', 'profilePhoto'].map((field) => html.indexOf(`studentTeam-creator-${field}`))
+    // Their pronouns and photo between the two.
+    const extras = ['pronouns', 'profilePhoto'].map((field) => html.indexOf(`studentTeam-creator-${field}`))
     expect(extras).toEqual([...extras].sort((a, b) => a - b))
     expect(html.indexOf('studentTeam-creator-state')).toBeLessThan(extras[0]!)
-    expect(extras[2]).toBeLessThan(html.indexOf('studentTeam-creator-guardian-firstName'))
+    expect(extras[1]).toBeLessThan(html.indexOf('studentTeam-creator-guardian-firstName'))
     setup.currentStep = 2
     setup.maxReachedStep = 2
     await wrapper.vm.$nextTick()
@@ -1294,11 +1283,49 @@ describe('canonical registration intake', () => {
     await optional.setValue(true)
     expect(wrapper.find('#studentTeam-teammates-0-guardian-firstName').exists()).toBe(true)
     // No one answers those for a teammate.
-    for (const field of ['pronouns', 'gender', 'profilePhoto'])
+    for (const field of ['pronouns', 'profilePhoto'])
       expect(wrapper.find(`#studentTeam-teammates-0-${field}`).exists()).toBe(false)
     await clickButton(wrapper, 'Edit your details')
     expect(setup.currentStep).toBe(0)
     expect(wrapper.get('#studentTeam-creator-firstName').element).toHaveProperty('value', 'Jordan')
+  })
+
+  it("needs a new group's interests, but not one being joined, and leaves pronouns off Review", async () => {
+    const wrapper = mountPage()
+    await clickButton(wrapper, 'Student')
+    await clickButton(wrapper, 'Register as a group')
+    const setup = wrapper.vm as unknown as {
+      currentStep: number
+      errors: Record<string, string>
+      validateCurrentStep: () => boolean
+      forms: { studentTeam: { joinCode: string; creator: { interests: string[]; pronouns: string } } }
+    }
+    setup.currentStep = 2
+    await wrapper.vm.$nextTick()
+    const heading = wrapper.findAll('.section-divider h3').find((title) => title.text().startsWith("Group's Area(s)"))!
+    expect(heading.find('.required-mark').exists()).toBe(true)
+    const field = 'studentTeam.creator.interests'
+    setup.validateCurrentStep()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('#studentTeam-creator-interests-error').text()).toBe('Choose at least one group interest.')
+    await wrapper.get('input[name="studentTeam-creator-interests"][value="Water & Energy Tech"]').setValue(true)
+    setup.validateCurrentStep()
+    expect(setup.errors).not.toHaveProperty([field])
+
+    setup.forms.studentTeam.creator.interests = []
+    setup.forms.studentTeam.joinCode = '123456'
+    setup.validateCurrentStep()
+    expect(setup.errors).not.toHaveProperty([field])
+
+    setup.forms.studentTeam.creator.pronouns = 'They/them'
+    for (const code of ['123456', '']) {
+      setup.forms.studentTeam.joinCode = code
+      setup.currentStep = 3
+      await wrapper.vm.$nextTick()
+      expect(wrapper.findAll('.review-section h3').map((title) => title.text())).not.toContain('About you')
+      expect(wrapper.text()).not.toContain('They/them')
+    }
+    wrapper.unmount()
   })
 
   it("registers a supervisor as a mentor's registration goes: contact, school, review", async () => {
@@ -1338,31 +1365,30 @@ describe('canonical registration intake', () => {
     expect(wrapper.find('#supervisor-email').exists()).toBe(false)
     const grid = wrapper.findAll('.field-grid .registration-field__label').map((label) => label.text())
     expect(grid.slice(0, 2)).toEqual(['School *', 'Teacher or parent *'])
-    // Then their gender, pronouns and a photo: only gender is needed.
-    expect(wrapper.get('.supervisor-extras').text()).toContain('Pronouns (Optional)')
+    // Then their pronouns, which are needed, and a photo.
+    expect(wrapper.get('.supervisor-extras').text()).toContain('Pronouns *')
     expect(wrapper.get('.supervisor-extras').text()).toContain('Profile photo (Optional)')
-    expect(wrapper.find('#supervisor-gender').exists()).toBe(true)
-    expect(wrapper.get('.supervisor-extras').text()).toContain('How do you describe your gender?')
-    expect(wrapper.get('.supervisor-extras').text()).toContain('Gender refers to current gender')
     setup.forms.supervisor.country = 'Australia'
     expect(setup.validateCurrentStep()).toBe(false)
     expect(setup.errors).toMatchObject({
       'supervisor.school': 'Enter your school.',
       'supervisor.relationship': 'Choose teacher or parent.',
       'supervisor.state': 'Enter your state.',
-      'supervisor.gender': 'Choose an answer.',
+      'supervisor.pronouns': 'Choose your pronouns.',
     })
-    expect(setup.errors).not.toHaveProperty('supervisor.pronouns')
     Object.assign(setup.forms.supervisor, {
       school: 'Example High',
       relationship: 'parent',
       state: 'NSW',
-      gender: GENDER_OTHER,
     })
-    // Their own term typed, once that's chosen.
+    expect(await appSelectLabels(wrapper, '#supervisor-pronouns')).toEqual([
+      'She/her', 'He/him', 'They/them', 'I use a different term (please specify)', 'Prefer not to answer',
+    ])
+    // Their own typed, once that's chosen.
+    await pickAppSelect(wrapper, '#supervisor-pronouns', 'I use a different term (please specify)')
     expect(setup.validateCurrentStep()).toBe(false)
-    expect(setup.errors).toMatchObject({ 'supervisor.genderOther': 'Enter the term you use.' })
-    setup.forms.supervisor.genderOther = 'Agender'
+    expect(setup.errors).toMatchObject({ 'supervisor.pronounsOther': 'Enter your pronouns.' })
+    setup.forms.supervisor.pronounsOther = 'xe/xem'
     expect(setup.validateCurrentStep()).toBe(true)
 
     // Review, with the policies to agree to before Submit registration.
@@ -1373,7 +1399,8 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).toContain('Example High')
     expect(wrapper.text()).toContain('Teacher or parent')
     expect(wrapper.text()).toContain('Parent')
-    expect(wrapper.text()).toContain('Agender')
+    // Not their pronouns.
+    expect(wrapper.text()).not.toContain('xe/xem')
     expect(wrapper.find('[data-test="policies-agree"]').exists()).toBe(true)
     expect(wrapper.get('.form-footer .primary-action').text()).toBe('Submit registration')
   })
@@ -1410,7 +1437,7 @@ describe('canonical registration intake', () => {
         school: 'Example High',
         relationship: 'teacher',
         country: 'New Zealand',
-        gender: 'Woman or female',
+        pronouns: 'She/her',
       })
       setup.currentStep = setup.maxReachedStep = 2
       await wrapper.vm.$nextTick()
@@ -1428,10 +1455,8 @@ describe('canonical registration intake', () => {
             relationship: 'teacher',
             country: 'New Zealand',
             state: '',
-            pronouns: '',
+            pronouns: 'She/her',
             pronounsOther: '',
-            gender: 'Woman or female',
-            genderOther: '',
             profilePhoto: null,
           },
         },
@@ -1462,7 +1487,7 @@ describe('canonical registration intake', () => {
     const setup = wrapper.vm as unknown as { currentStep: number; forms: { supervisor: Record<string, unknown> } }
     Object.assign(setup.forms.supervisor, {
       firstName: 'Sam', lastName: 'Teacher', email: 'teacher@example.com', school: 'Example High',
-      relationship: 'teacher', country: 'New Zealand', gender: 'Woman or female',
+      relationship: 'teacher', country: 'New Zealand', pronouns: 'She/her',
     })
     setup.currentStep = 1
     await wrapper.vm.$nextTick()
@@ -1472,6 +1497,16 @@ describe('canonical registration intake', () => {
       await input.trigger('change')
     }
 
+    // Only its button opens the upload window, not the words around it.
+    const opens = vi.spyOn(wrapper.get('#supervisor-profilePhoto').element as HTMLInputElement, 'click')
+    const beside = wrapper.get('.photo-field__choose span')
+    expect(beside.text()).toBe('No file chosen')
+    await beside.trigger('click')
+    await wrapper.get('.photo-field__label').trigger('click')
+    expect(opens).not.toHaveBeenCalled()
+    await wrapper.get('.photo-field__choose button').trigger('click')
+    expect(opens).toHaveBeenCalledOnce()
+
     await choose(new File(['text'], 'notes.txt', { type: 'text/plain' }))
     expect(wrapper.get('.photo-field').text()).toContain('Choose a PNG, JPEG, or WebP image')
     expect(wrapper.find('.photo-field__preview').exists()).toBe(false)
@@ -1480,6 +1515,7 @@ describe('canonical registration intake', () => {
     await choose(photo)
     expect(wrapper.get('.photo-field').text()).not.toContain('Choose a PNG')
     expect(wrapper.get('.photo-field__preview img').attributes('src')).toBe('blob:chosen')
+    expect(beside.text()).toBe('me.png')
 
     setup.currentStep = 2
     await wrapper.vm.$nextTick()
@@ -1530,7 +1566,7 @@ describe('canonical registration intake', () => {
         interests: ['Biomedical Innovations'],
         capacity: '2',
         motivation: 'To help.',
-        gender: 'Man or male',
+        pronouns: 'He/him',
       })
       setup.currentStep = setup.maxReachedStep = 3
       await wrapper.vm.$nextTick()

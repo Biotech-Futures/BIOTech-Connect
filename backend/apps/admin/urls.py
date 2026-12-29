@@ -50,6 +50,7 @@ urlpatterns = [
     path('group/<str:group_id>/', views.GroupDetailView.as_view(), name='group-detail'),
     path('group/<str:group_id>/messages/', views.GroupMessagesListView.as_view(), name='group-messages-list'),
     path('group/<str:group_id>/messages/<str:message_id>/', views.GroupMessageDetailView.as_view(), name='group-message-detail'),
+    path('group/<str:group_id>/members/', views.PastGroupMembersView.as_view(), name='past-group-members'),
     path('group/<str:group_id>/members/<str:user_id>/', views.GroupMemberRemoveView.as_view(), name='group-member-remove'),
     
     # ========================================================================

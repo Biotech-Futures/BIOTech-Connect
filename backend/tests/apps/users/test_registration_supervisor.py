@@ -28,7 +28,7 @@ def supervisor_body(**changes):
     supervisor = {
         "firstName": "Sam", "lastName": "Teacher", "email": "Teacher@Example.com",
         "school": "Example High", "relationship": "teacher", "country": "Australia", "state": "NSW",
-        "pronouns": "", "pronounsOther": "", "gender": "Woman or female", "genderOther": "",
+        "pronouns": "She/her", "pronounsOther": "",
         "profilePhoto": None,
     }
     supervisor.update(changes)
@@ -64,12 +64,13 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
         self.assertTrue(
             RoleAssignmentHistory.objects.filter(user=user, role__role_name="supervisor", valid_to=None).exists()
         )
-        self.assertEqual(SupervisorProfile.objects.get(user=user).school_name, "Example High")
+        profile = SupervisorProfile.objects.get(user=user)
+        self.assertEqual((profile.school_name, profile.relationship), ("Example High", "teacher"))
         submission = RegistrationSubmission.objects.get(reference=response.data["reference_code"])
         self.assertEqual((submission.journey, submission.student, submission.student_count), ("supervisor", user, 0))
         # A teacher, kept as a student's nominated supervisor's mode is.
         self.assertEqual(submission.supervisor_mode, "school")
-        self.assertEqual((user.pronouns, user.profile_image_key), ("", ""))
+        self.assertEqual((user.pronouns, user.profile_image_key), ("She/her", ""))
         # Not signed in by registering.
         self.assertNotIn("_auth_user_id", self.client.session)
 
@@ -89,6 +90,7 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
             # A school is needed, from a parent as from a teacher.
             "supervisor.school": supervisor_body(school=""),
             "supervisor.relationship": supervisor_body(relationship="principal"),
+            "supervisor.pronouns": supervisor_body(pronouns=""),
             "supervisor.pronounsOther": supervisor_body(pronouns="Other", pronounsOther=""),
             "supervisor.country": supervisor_body(country=""),
             "supervisor.state": supervisor_body(state=""),
@@ -111,6 +113,7 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
         user = User.objects.get(email="teacher@example.com")
         self.assertEqual(user.pronouns, "xe/xem")
         self.assertEqual(RegistrationSubmission.objects.get(student=user).supervisor_mode, "parent")
+        self.assertEqual(SupervisorProfile.objects.get(user=user).relationship, "parent")
         response, _ = self.register(supervisor_body(email="other@example.com", pronouns="she/her"))
         self.assertEqual(User.objects.get(email="other@example.com").pronouns, "she/her")
 

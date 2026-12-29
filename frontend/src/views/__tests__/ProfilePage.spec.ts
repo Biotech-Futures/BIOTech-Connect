@@ -111,17 +111,17 @@ describe('Student profile', () => {
     wrapper.unmount()
   })
 
-  it('edits pronouns as registering offers them, bringing their own back under Other', async () => {
+  it('edits pronouns as registering offers them, bringing their own back', async () => {
     Object.assign(useAuthStore().user!, { pronouns: 'Xe/xem' })
     const wrapper = mount(ProfilePage)
     await flushPromises()
     await wrapper.get('[data-test="student-details-edit"]').trigger('click')
     await flushPromises()
 
-    expect(appSelectText(wrapper, '[data-test="student-pronouns-select"]')).toBe('Other')
+    expect(appSelectText(wrapper, '[data-test="student-pronouns-select"]')).toBe('I use a different term (please specify)')
     expect((wrapper.get('[data-test="student-pronouns-other"]').element as HTMLInputElement).value).toBe('Xe/xem')
     expect(await appSelectLabels(wrapper, '[data-test="student-pronouns-select"]')).toEqual([
-      'She/her', 'He/him', 'They/them', 'Other',
+      'She/her', 'He/him', 'They/them', 'I use a different term (please specify)', 'Prefer not to answer',
     ])
 
     await pickAppSelect(wrapper, '[data-test="student-pronouns-select"]', 'They/them')
@@ -133,13 +133,13 @@ describe('Student profile', () => {
     wrapper.unmount()
   })
 
-  it('asks for their pronouns when Other is left empty', async () => {
+  it('asks for their pronouns when their own are left empty', async () => {
     const wrapper = mount(ProfilePage)
     await flushPromises()
     await wrapper.get('[data-test="student-details-edit"]').trigger('click')
     await flushPromises()
 
-    await pickAppSelect(wrapper, '[data-test="student-pronouns-select"]', 'Other')
+    await pickAppSelect(wrapper, '[data-test="student-pronouns-select"]', 'I use a different term (please specify)')
     await wrapper.get('.student-edit-form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('Enter your pronouns.')
@@ -266,6 +266,25 @@ describe('Supervisor profile', () => {
     ))
   })
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  it.each([['parent', 'Parent'], ['teacher', 'Teacher'], ['', 'Not provided']])(
+    'shows what they registered as: "%s"',
+    async (relationship, shown) => {
+      Object.assign(useAuthStore().user!, { supervisor_relationship: relationship })
+      const wrapper = mount(ProfilePage)
+      await flushPromises()
+      expect(wrapper.get('[data-test="supervisor-relationship"] .profile-field-value').text()).toBe(shown)
+      wrapper.unmount()
+    },
+  )
+
+  it('shows Supervisor Details with nothing given and no students yet', async () => {
+    Object.assign(useAuthStore().user!, { supervisor_school_name: null, supervisor_relationship: '', supervised_students: [] })
+    const wrapper = mount(ProfilePage)
+    await flushPromises()
+    expect(wrapper.findAll('.profile-section-title').map((title) => title.text())).toContain('Supervisor Details')
+    wrapper.unmount()
+  })
 
   it('shows their pronouns after their school, and edits them with their name', async () => {
     const wrapper = mount(ProfilePage)

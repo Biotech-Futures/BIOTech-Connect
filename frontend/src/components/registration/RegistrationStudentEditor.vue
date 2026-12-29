@@ -35,7 +35,7 @@
           />
         </template>
       </RegistrationTextField>
-      <!-- Checked as it's left: a warning, under it (Submit asks for it to be ticked). -->
+      <!-- Checked as it's left: a warning to tick, under it. -->
       <EmailCheckNote
         class="student-editor__note"
         :state="emailState?.(`${prefix}.email`, student.email)"
@@ -44,7 +44,7 @@
 
     <template v-if="showProfile">
       <div class="student-editor__grid">
-        <!-- Checked as it's left too: a university gets a warning. -->
+        <!-- Checked as it's left too: a university gets a warning to tick. -->
         <div class="student-editor__cell">
           <RegistrationTextField
             :id="fieldId('school')"
@@ -110,17 +110,29 @@
           :required="markRequired && isAustralia(student.country)"
           :optional="!isAustralia(student.country)"
         />
-      </div>
-
-      <!-- A supervisor's or an admin's to answer, if they know. -->
-      <div v-if="askGender" class="student-editor__grid">
-        <GenderFields
-          :id="safePrefix"
-          v-model:gender="student.gender"
-          v-model:gender-other="student.genderOther"
-          :errors="{ gender: fieldError('gender'), genderOther: fieldError('genderOther') }"
-          theirs
-        />
+        <!-- For who registers them to give, if they know: left blank, the
+             student is asked when they set their password. -->
+        <template v-if="askPronouns">
+          <RegistrationTextField
+            :id="fieldId('pronouns')"
+            v-model="student.pronouns"
+            label="Pronouns"
+            :options="THEIR_PRONOUN_SELECT_OPTIONS"
+            placeholder="Select pronouns"
+            :error="fieldError('pronouns')"
+            optional
+            clearable
+          />
+          <RegistrationTextField
+            v-if="student.pronouns === 'Other'"
+            :id="fieldId('pronounsOther')"
+            v-model="student.pronounsOther"
+            label="Their pronouns"
+            :max-length="100"
+            :error="fieldError('pronounsOther')"
+            required
+          />
+        </template>
       </div>
 
       <RegistrationInterestSelector
@@ -132,13 +144,11 @@
         :error="fieldError('interests')"
       />
 
-      <!-- Theirs to answer: not asked for a student someone else registers. -->
+      <!-- Theirs to give: not asked for a student someone else registers. -->
       <RegistrationProfileExtras
         v-if="registrant"
         v-model:pronouns="student.pronouns"
         v-model:pronouns-other="student.pronounsOther"
-        v-model:gender="student.gender"
-        v-model:gender-other="student.genderOther"
         :prefix="prefix"
         :errors="errors"
         :preview-url="previewUrl"
@@ -199,7 +209,6 @@ import { computed, watch } from 'vue'
 import AppSelect, { type AppSelectOption } from '@/components/AppSelect.vue'
 import EmailBoxError from '@/components/registration/EmailBoxError.vue'
 import EmailCheckNote from '@/components/registration/EmailCheckNote.vue'
-import GenderFields from '@/components/registration/GenderFields.vue'
 import RegistrationInterestSelector from '@/components/registration/RegistrationInterestSelector.vue'
 import RegistrationProfileExtras from '@/components/registration/RegistrationProfileExtras.vue'
 import RegistrationTextField from '@/components/registration/RegistrationTextField.vue'
@@ -210,6 +219,7 @@ import {
 } from '@/registration/registration'
 import type { EmailBoxState, StudentBoxField } from '@/registration/emailFieldCheck'
 import { useCountryOptions, useStateOptions } from '@/registration/useLocationOptions'
+import { THEIR_PRONOUN_SELECT_OPTIONS } from '@/utils/pronouns'
 
 const props = withDefaults(
   defineProps<{
@@ -229,10 +239,10 @@ const props = withDefaults(
     /** The student is the one registering, so an account they already have is
      *  theirs to sign in to instead; not so for one registered by someone else. */
     ownEmail?: boolean
-    /** Their profile step asks for their pronouns, gender and photo too. */
+    /** Their profile step asks for their pronouns and photo too. */
     registrant?: boolean
-    /** Asks who registers them for their gender, under their country and state. */
-    askGender?: boolean
+    /** Asks who registers them for their pronouns, under their country and state. */
+    askPronouns?: boolean
     previewUrl?: string
   }>(),
   {
@@ -243,7 +253,7 @@ const props = withDefaults(
     emailState: undefined,
     ownEmail: false,
     registrant: false,
-    askGender: false,
+    askPronouns: false,
     previewUrl: '',
   },
 )
@@ -305,6 +315,7 @@ const fieldError = (field: string) => props.errors[`${props.prefix}.${field}`]
 
 /* A box's check, the whole row under it. */
 .student-editor__note {
+  --email-check-gap: -10px;
   grid-column: 1 / -1;
 }
 

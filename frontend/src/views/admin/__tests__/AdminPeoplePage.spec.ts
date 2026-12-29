@@ -3,6 +3,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import AdminPeoplePage from '@/views/admin/AdminPeoplePage.vue'
 import AdminStudentImportSheet from '@/components/admin/users/AdminStudentImportSheet.vue'
 import AdminMentorImportSheet from '@/components/admin/mentors/AdminMentorImportSheet.vue'
+import { pickAppSelect } from '@/__tests__/appSelect'
 
 const routeState = vi.hoisted(() => ({ query: {} as Record<string, string> }))
 vi.mock('vue-router', () => ({ useRoute: () => routeState }))
@@ -76,6 +77,80 @@ const tabAddButton = () => wrapper!.find('.people-toolbar .btn-primary')
 const dialogs = () => Array.from(document.body.querySelectorAll('[role="dialog"]'))
 
 describe('AdminPeoplePage', () => {
+  it.each([
+    ['Users', 'Add User'], ['Students', 'Add Student'], ['Mentors', ''], ['Supervisors', 'Add Supervisor']
+  ])('looks back at a past year on the %s tab, to correct but not switch on or off', async (tab, add) => {
+    const mentor = {
+      mentorId: 7, name: 'Grace Hopper', email: 'grace@example.com', isActive: false, institution: null,
+      countryName: null, maxGroupCount: 2, currentAssignedCount: 1, remainingCapacity: 1, interests: [],
+      lastMessageAt: null, dateJoined: null, availability: [], certificates: []
+    }
+    const asked: string[] = []
+    const saved: [string, unknown][] = []
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (url.includes('/services/csrf/')) return Promise.resolve(new Response(JSON.stringify({ csrfToken: 'token' })))
+      if (init?.method === 'PUT') saved.push([url, JSON.parse(String(init.body))])
+      const past = /[?&]year=(\d+)/.exec(url)?.[1]
+      if (/\/admin\/(user|mentor)\/\?/.test(url) && !url.includes('limit=200')) asked.push(past ?? (url.includes('thisYear=true') ? 'this' : 'all'))
+      const payload = /\/mentor\/(\?|$)/.test(url)
+        ? { msg: 'ok', data: past ? [mentor] : [], past_years: [2026, 2025] }
+        : url.includes('/user/?')
+          ? { msg: 'ok', data: { items: [{ ...user, interests: ['Space & Astrobiology'], isActive: !past }], total: 1, page: 1, limit: 25, hasMore: false, past_years: [2026, 2025] } }
+          : { msg: 'ok', data: [] }
+      return Promise.resolve(new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    }))
+    wrapper = mount(AdminPeoplePage, { attachTo: document.body })
+    await flushPromises()
+    await tabButtons().find((button) => button.text() === tab)!.trigger('click')
+    await flushPromises()
+
+    const buttons = () => wrapper!.findAll('.people-toolbar__actions button').map((button) => button.text())
+    if (add) expect(buttons().slice(-2)).toEqual(['Past Years', add])
+    else expect(buttons()).toContain('Past Years')
+    expect(asked.at(-1)).toBe('this')
+
+    await wrapper.get('[data-test="past-people"]').trigger('click')
+    await flushPromises()
+    expect(asked.at(-1)).toBe('2026')
+    const name = tab === 'Mentors' ? 'Grace Hopper' : 'Ada Lovelace'
+    expect(wrapper.get('tbody').text()).toContain(name)
+    expect(wrapper.get('tbody').text()).not.toMatch(/Activate|Deactivate|Assign|Remove/)
+    if (tab !== 'Mentors') expect(wrapper.get('tbody').text()).toContain('Edit')
+    expect(wrapper.find('table input[type="checkbox"]').exists()).toBe(false)
+
+    await pickAppSelect(wrapper, '#people-year-filter', '2025')
+    await flushPromises()
+    expect(asked.at(-1)).toBe('2025')
+    if (tab === 'Users') {
+      await wrapper.findAll('tbody button').find((button) => button.text() === 'Edit')!.trigger('click')
+      await flushPromises()
+      const dialog = document.querySelector('[role="dialog"]')!
+      expect(dialog.textContent).toContain('ada@example.com')
+      expect(dialog.textContent).not.toContain('consent request')
+      // Their photo is as it was then, and their group is changed on Groups.
+      expect(dialog.querySelector('[data-test="admin-edit-photo"]')).toBeNull()
+      dialog.querySelector<HTMLButtonElement>('[data-test="admin-edit-account"]')!.click()
+      await flushPromises()
+      expect(dialog.querySelector('#admin-detail-status')).toBeNull()
+      dialog.querySelector<HTMLButtonElement>('[data-test="admin-edit-details"]')!.click()
+      await flushPromises()
+      const school = [...dialog.querySelectorAll('label')].find((label) => label.textContent!.includes('School'))!.querySelector('input')!
+      school.value = 'Right High'
+      school.dispatchEvent(new Event('input'))
+      dialog.querySelector('[data-test="admin-details-form"]')!.dispatchEvent(new Event('submit', { cancelable: true }))
+      await flushPromises()
+      expect(dialog.querySelector('.admin-users-detail__save-error')?.textContent ?? '').toBe('')
+      expect(saved).toHaveLength(1)
+      expect(saved[0][0]).toContain('/user/1/?year=2025')
+      expect(saved[0][1]).toMatchObject({ schoolName: 'Right High' })
+    }
+
+    expect(wrapper.get('[data-test="past-people"]').text()).toBe('This Year')
+    await wrapper.get('[data-test="past-people"]').trigger('click')
+    await flushPromises()
+    expect(asked.at(-1)).toBe('this')
+  })
+
   it('opens the tab requested by an Admin deep link', async () => {
     routeState.query = { tab: 'students', inGroup: 'no' }
     vi.stubGlobal('fetch', fetchMock)

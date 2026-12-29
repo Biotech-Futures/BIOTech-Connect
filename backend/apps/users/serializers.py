@@ -509,6 +509,7 @@ class UserSerializer(serializers.ModelSerializer):
     supervisor_name = serializers.SerializerMethodField()
     supervisor_email = serializers.SerializerMethodField()
     supervisor_school_name = serializers.SerializerMethodField()
+    supervisor_relationship = serializers.SerializerMethodField()
     supervised_students = serializers.SerializerMethodField()
     profile_image_url = serializers.SerializerMethodField()
     guardian_reminder = serializers.SerializerMethodField()
@@ -558,6 +559,7 @@ class UserSerializer(serializers.ModelSerializer):
             "supervisor_name",
             "supervisor_email",
             "supervisor_school_name",
+            "supervisor_relationship",
             "supervised_students",
             "profile_image_url",
             "guardian_reminder",
@@ -579,6 +581,7 @@ class UserSerializer(serializers.ModelSerializer):
             "supervisor_name",
             "supervisor_email",
             "supervisor_school_name",
+            "supervisor_relationship",
             "supervised_students",
             "profile_image_url",
         ]
@@ -836,6 +839,12 @@ class UserSerializer(serializers.ModelSerializer):
         sp = self._supervisor_profile(obj)
         return None if sp is None else sp.school_name
 
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_supervisor_relationship(self, obj):
+        """Teacher or parent ("" when not known); null for anyone else."""
+        sp = self._supervisor_profile(obj)
+        return None if sp is None else sp.relationship
+
     @extend_schema_field(serializers.ListField(child=serializers.DictField()))
     def get_supervised_students(self, obj):
         """Return the supervisor's active student registrations for their profile."""
@@ -1062,21 +1071,23 @@ class MeSerializer(UserSerializer):
 
     isAdmin = serializers.SerializerMethodField()
     isSupport = serializers.SerializerMethodField()
-    # Whether the Set password page asks for their gender; and then only, the
-    # answer who registered them gave, to keep or correct there.
-    needs_gender = serializers.SerializerMethodField()
-    gender_given = serializers.SerializerMethodField()
+    # Whether they're asked for their pronouns, and a student for their
+    # guardian, before anything else.
+    needs_pronouns = serializers.SerializerMethodField()
+    needs_guardian = serializers.SerializerMethodField()
 
     class Meta(UserSerializer.Meta):
-        fields = list(UserSerializer.Meta.fields) + ["isAdmin", "isSupport", "needs_gender", "gender_given"]
+        fields = list(UserSerializer.Meta.fields) + ["isAdmin", "isSupport", "needs_pronouns", "needs_guardian"]
 
-    def get_needs_gender(self, obj) -> bool:
-        from .gender import needs_gender
+    def get_needs_pronouns(self, obj) -> bool:
+        from .pronouns import needs_pronouns
 
-        return needs_gender(obj)
+        return needs_pronouns(obj)
 
-    def get_gender_given(self, obj) -> str:
-        return obj.gender if self.get_needs_gender(obj) else ""
+    def get_needs_guardian(self, obj) -> bool:
+        from .guardian_consent import needs_guardian
+
+        return needs_guardian(obj)
 
     def get_isAdmin(self, obj) -> bool:
         from apps.common.rbac import is_admin

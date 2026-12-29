@@ -22,6 +22,18 @@
       <div class="announcements__hero-controls">
         <!-- Admin Header Actions -->
         <div v-if="auth.isAdmin" class="announcements__admin-actions">
+          <!-- Earlier challenge years', once there are any, to look at only. -->
+          <button
+            v-if="pastYears.length"
+            type="button"
+            class="btn btn-outline"
+            :class="{ 'btn-outline--white': pastYear !== null }"
+            data-test="past-announcements"
+            @click="togglePast"
+          >
+            <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+            <span>{{ pastYear === null ? 'Past Years' : 'This Year' }}</span>
+          </button>
           <button
             type="button"
             class="btn btn-primary"
@@ -108,7 +120,7 @@
     </BulkActionsBar>
 
     <div
-      v-if="visibleAudienceFilters.length || myGroups.length"
+      v-if="visibleAudienceFilters.length || myGroups.length || pastYear !== null"
       class="announcements__filterbar"
     >
       <div
@@ -135,6 +147,16 @@
         <span class="sr-only">Filter by group</span>
         <AppSelect v-model="groupFilter" class="announcements__group-select" :options="groupFilterOptions" />
       </label>
+
+      <AppSelect
+        v-if="pastYear !== null"
+        v-model="pastYear"
+        class="announcements__past-year app-input"
+        :options="pastYearOptions"
+        aria-label="Challenge year"
+        data-test="past-announcements-year"
+        @change="reload"
+      />
     </div>
 
     <div
@@ -154,7 +176,7 @@
     <div v-else-if="error" class="announcements__error card">
       <h2>{{ errorTitle }}</h2>
       <p>{{ error.message }}</p>
-      <button class="btn btn-outline btn-sm" type="button" @click="load">Try again</button>
+      <button class="btn btn-outline btn-sm" type="button" @click="reload">Try again</button>
     </div>
 
     <template v-else>
@@ -163,7 +185,7 @@
           v-for="item in filtered"
           :key="item.id"
           :announcement="item"
-          :is-admin="auth.isAdmin"
+          :is-admin="auth.isAdmin && pastYear === null"
           :selected="selectedAnnouncementIds.includes(item.id)"
           :active-menu-id="activeMenuId"
           @image-error="onImageError"
@@ -227,6 +249,7 @@ import {
   AUDIENCE_FILTERS_FOR_ROLE,
   audienceMatches,
   fetchMyGroups,
+  fetchPastAnnouncementYears,
   getAudienceLabel,
   type Announcement,
   type UserGroupOption,
@@ -243,6 +266,31 @@ import {
 
 const auth = useAuthStore()
 const { announcements, isLoading, error, load } = useAnnouncements()
+
+// An earlier challenge year an admin is looking back at; null for this one.
+const pastYear = ref<AppSelectOption['value'] | null>(null)
+const pastYears = ref<number[]>([])
+const pastYearOptions = computed<AppSelectOption[]>(() =>
+  pastYears.value.map((year) => ({ value: year, label: String(year) }))
+)
+const reload = () => load(pastYear.value === null ? null : Number(pastYear.value))
+const togglePast = () => {
+  pastYear.value = pastYear.value === null ? pastYears.value[0] : null
+  clearSelection()
+  void reload()
+}
+watch(
+  () => auth.isAdmin,
+  async (admin) => {
+    if (!admin) return
+    try {
+      pastYears.value = await fetchPastAnnouncementYears()
+    } catch (err) {
+      console.warn('Failed to load the past announcement years:', err)
+    }
+  },
+  { immediate: true }
+)
 
 const q = ref('')
 const audienceFilter = ref<string>('all')
@@ -438,6 +486,7 @@ async function onFormSaved(saved: AdminAnnouncementDetail, emailed = false) {
       : `Announcement "${saved.title}" saved successfully.`,
     'success'
   )
+  pastYear.value = null
   await load()
 }
 
@@ -856,6 +905,11 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.announcements__past-year {
+  width: 7rem;
+  margin-left: auto;
 }
 
 .announcements__feedback-banner {

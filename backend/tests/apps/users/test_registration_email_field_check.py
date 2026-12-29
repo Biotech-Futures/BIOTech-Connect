@@ -448,11 +448,13 @@ class SoftTests(FieldCheckSetup, QevTestCase):
             "students.700.overrides.ConfirmSchoolOverride",
         )
 
-    def test_the_mailbox_warning_first_then_the_name_once_it_is_ticked(self):
+    def test_every_warning_about_the_box_the_mailboxs_first(self):
         answer("jordn.lee@example.test", "unknown")
         item = self.item("student", "jordn.lee@example.test", firstName="Jordan", lastName="Lee")
 
-        self.assertEqual(self.result(item)["box"]["warnings"][0]["code"], "email_invalid")
+        self.assertEqual(
+            [warning["code"] for warning in self.result(item)["box"]["warnings"]], ["email_invalid", "name_email_mismatch"],
+        )
         item["overrides"] = {"ConfirmEmailInvalidOverride": True}
         self.assertEqual(self.result(item)["box"], warned(
             "name_email_mismatch", MISMATCH, "students.0.email", "students.0.overrides.ConfirmNameEmailOverride",
@@ -482,11 +484,13 @@ class SoftTests(FieldCheckSetup, QevTestCase):
         answer("no.role@example.test", "unknown")
         item = self.item("guardian", "no.role@example.test", student=1, studentEmail="kid@example.test")
 
-        self.assertEqual(self.result(item)["box"], warned(
+        found = self.result(item)["box"]
+        self.assertEqual({**found, "warnings": found["warnings"][:1]}, warned(
             "guardian_email_invalid",
             "The guardian's email address couldn't be verified. Please check it, or confirm if this is correct.",
             "students.1.guardian.email", "students.1.overrides.ConfirmGuardianEmailInvalidOverride",
         ))
+        self.assertEqual([warning["code"] for warning in found["warnings"][1:]], ["guardian_email_has_account"])
         item["overrides"] = {"ConfirmGuardianEmailInvalidOverride": True}
         self.assertEqual(self.result(item)["box"]["warnings"][0]["code"], "guardian_email_has_account")
         item["overrides"]["ConfirmGuardianEmailHasAccountOverride"] = True
@@ -505,7 +509,8 @@ class SoftTests(FieldCheckSetup, QevTestCase):
         answer("jordn.ng@example.test", "unknown")
         item = self.item("mentor", "jordn.ng@example.test", firstName="Jordan", lastName="Ng")
 
-        self.assertEqual(self.result(item)["box"], warned(
+        found = self.result(item)["box"]
+        self.assertEqual({**found, "warnings": found["warnings"][:1]}, warned(
             "email_invalid", UNKNOWN_STUDENT, "mentor.email", "mentor.overrides.ConfirmEmailInvalidOverride",
         ))
         item["overrides"] = {"ConfirmEmailInvalidOverride": True}

@@ -3,7 +3,9 @@
        address already has the account of whoever is registering, a link to
        sign in to it follows, carrying the address to the sign-in page. -->
   {{ error }}
-  <RouterLink v-if="offersSignIn" class="email-box-error__sign-in" :to="signIn">Sign in instead</RouterLink>
+  <template v-if="offersSignIn"
+    ><RouterLink class="email-box-error__sign-in" :to="signIn">Sign in</RouterLink> instead</template
+  >
 </template>
 
 <script setup lang="ts">
@@ -27,9 +29,14 @@ const signIn = computed(() => ({ path: '/login', state: { email: props.state?.em
 </script>
 
 <style scoped>
+/* A link, not part of the error: the form's green, underlined. */
 .email-box-error__sign-in {
-  color: inherit;
+  color: var(--registration-green);
   font-weight: 700;
   text-decoration: underline;
+}
+
+.email-box-error__sign-in:hover {
+  color: var(--registration-green-dark);
 }
 </style>

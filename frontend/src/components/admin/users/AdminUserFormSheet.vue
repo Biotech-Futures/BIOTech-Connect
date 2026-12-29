@@ -183,7 +183,7 @@
               id="f-mpronouns"
               v-model="form.pronounsChoice"
               class="form-input app-input"
-              :options="PRONOUN_SELECT_OPTIONS"
+              :options="THEIR_PRONOUN_SELECT_OPTIONS"
               :placeholder="PRONOUN_PLACEHOLDER"
               clearable
               :searchable="false"
@@ -280,7 +280,7 @@
               id="f-pronouns"
               v-model="form.pronounsChoice"
               class="form-input app-input"
-              :options="PRONOUN_SELECT_OPTIONS"
+              :options="THEIR_PRONOUN_SELECT_OPTIONS"
               :placeholder="PRONOUN_PLACEHOLDER"
               clearable
               :searchable="false"
@@ -561,7 +561,7 @@ import {
   wordCount,
   type MentorSlot
 } from '@/utils/mentorForm'
-import { PRONOUN_PLACEHOLDER, PRONOUN_SELECT_OPTIONS, pronounDraft, pronounsToSave } from '@/utils/pronouns'
+import { PRONOUN_PLACEHOLDER, THEIR_PRONOUN_SELECT_OPTIONS, pronounDraft, pronounsToSave } from '@/utils/pronouns'
 import { isPlaceholderGuardian } from '@/utils/guardian'
 import { formatFullDate, roleLabel, userName } from '@/utils/userFormat'
 import { INTEREST_OPTIONS, USER_ROLES, type UserRole } from '@/utils/userOptions'

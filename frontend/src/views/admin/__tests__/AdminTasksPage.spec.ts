@@ -33,6 +33,7 @@ const fetchMockFor = (
     failPatchIds?: number[]
     patchDelayMs?: number
     trackDeletedTotal?: boolean
+    pastYears?: number[]
   } = {}
 ) => {
   const deletedIds = new Set<number>()
@@ -75,6 +76,9 @@ const fetchMockFor = (
           }, options.patchDelayMs)
         })
       }
+    } else if (new URL(path, 'http://x').searchParams.has('year')) {
+      const year = Number(new URL(path, 'http://x').searchParams.get('year'))
+      payload = { msg: 'ok', data: { items: [buildTask({ id: year, name: `From ${year}` })], total: 1, page: 1, limit: 25, has_more: false, past_years: options.pastYears } }
     } else if (path.includes('/api/v1/admin/task/')) {
       const params = new URL(path).searchParams
       const currentTotal = options.trackDeletedTotal
@@ -87,7 +91,8 @@ const fetchMockFor = (
           total: currentTotal,
           page: Number(params.get('page') ?? 1),
           limit: Number(params.get('limit') ?? 25),
-          has_more: currentTotal > tasks.length
+          has_more: currentTotal > tasks.length,
+          past_years: options.pastYears
         }
       }
     } else if (path.includes('/api/v1/admin/group/')) {
@@ -192,6 +197,41 @@ afterEach(() => {
 })
 
 describe('AdminTasksPage', () => {
+  it("looks back at a past year's, to look at only", async () => {
+    vi.stubGlobal('fetch', fetchMockFor([buildTask({ name: 'From now' })], 1, { pastYears: [2026, 2025] }))
+    wrapper = mountPage()
+    await flushPromises()
+    const page = wrapper
+    const button = page.get('[data-test="past-tasks"]')
+    expect(button.text()).toBe('Past Years')
+    expect(page.find('[data-test="past-tasks-year"]').exists()).toBe(false)
+
+    await button.trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('From 2026')
+    expect(page.text()).not.toContain('From now')
+    expect(buttonByText(page, 'Edit')).toBeUndefined()
+    expect(buttonByText(page, 'Delete')).toBeUndefined()
+    expect(page.find('input[type="checkbox"]').exists()).toBe(false)
+
+    await pickAppSelect(page, '#task-year-filter', '2025')
+    await flushPromises()
+    expect(page.text()).toContain('From 2025')
+
+    expect(page.get('[data-test="past-tasks"]').text()).toBe('This Year')
+    await page.get('[data-test="past-tasks"]').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('From now')
+    expect(buttonByText(page, 'Edit')).toBeDefined()
+  })
+
+  it('has no Past Years before a new year has started', async () => {
+    vi.stubGlobal('fetch', fetchMockFor([buildTask()]))
+    wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-test="past-tasks"]').exists()).toBe(false)
+  })
+
   it('loads tasks with the default due ascending sort and renders the table', async () => {
     const fetchMock = fetchMockFor([
       buildTask(),

@@ -3,6 +3,8 @@ from django.db import models, transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
+from apps.groups.models.groups import default_group_year
+
 
 class TaskType(models.TextChoices):
     GROUP = "group", "Group"
@@ -84,6 +86,8 @@ class Task(models.Model):
         null=True,
     )
     creator_role = models.CharField(max_length=20, choices=CreatorRole.choices)
+    # The challenge year it's from, as a group's is.
+    year = models.PositiveSmallIntegerField(default=default_group_year)
 
     deleted_at = models.DateTimeField(null=True, blank=True)
     # When Start new year archived it (Management > New Year), group and
@@ -199,6 +203,8 @@ class RoleTask(models.Model):
         null=True,
     )
     creator_role = models.CharField(max_length=20, choices=CreatorRole.choices)
+    # The challenge year it's from, as a group's is.
+    year = models.PositiveSmallIntegerField(default=default_group_year)
 
     deleted_at = models.DateTimeField(null=True, blank=True)
     # When Start new year archived it (Management > New Year), with

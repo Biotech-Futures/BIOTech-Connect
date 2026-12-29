@@ -1,6 +1,6 @@
 """A mentor registering on the public registration page (``journey:
-"mentor"``): their contact details, affiliation, gender
-(``apps.users.gender``), pronouns and a profile photo (both optional), what
+"mentor"``): their contact details, affiliation, pronouns
+(``apps.users.pronouns``) and a profile photo (optional), what
 they'd mentor, how many groups and why, and when they're free each week. A
 photo comes as a supervisor's does, as ``mentor``. A University of Sydney
 student also says whether they study Engineering there (PEP hours); a mentor
@@ -37,7 +37,6 @@ from apps.common.role_names import ROLE_MENTOR, get_role_by_name
 from apps.common.storage import get_profile_image_storage
 from apps.resources.models import RoleAssignmentHistory
 
-from .gender import gender_errors, gender_of
 from .models import AreasOfInterest, MentorProfile, RegistrationSubmission, User, UserInterest
 from .guardian_consent import decode_signature
 from .models.mentor_availability import MentorAvailability
@@ -49,6 +48,7 @@ from .registration_intake import (
     valid_invitation,
 )
 from .profile_images import save_profile_image
+from .pronouns import pronouns_errors, pronouns_of
 from .returning import returning_mentor
 from .serializers import (
     MAILBOX_WHOSE, UNKNOWN_OVERRIDE, StrictBooleanField, mailbox_warning, name_email_warning, refuse_invalid_mailbox,
@@ -107,8 +107,6 @@ class MentorInput(StrictInput):
     email = serializers.EmailField(max_length=254)
     pronouns = serializers.CharField(max_length=100, allow_blank=True, default="")
     pronounsOther = serializers.CharField(max_length=100, allow_blank=True, default="")
-    gender = serializers.CharField(max_length=100, allow_blank=True, default="")
-    genderOther = serializers.CharField(max_length=100, allow_blank=True, default="")
     profilePhoto = PhotoMetadataInput(allow_null=True, default=None)
     country = serializers.CharField(max_length=255)
     state = serializers.CharField(max_length=255, allow_blank=True, default="")
@@ -147,9 +145,7 @@ class MentorInput(StrictInput):
         return value
 
     def validate(self, data):
-        errors = gender_errors(data)
-        if data["pronouns"] == "Other" and not data["pronounsOther"]:
-            errors["pronounsOther"] = "Enter your pronouns."
+        errors = pronouns_errors(data)
         if data["country"].casefold() == "australia" and not data["state"]:
             errors["state"] = "Choose your state or territory."
         if data["affiliation"] == "industry":
@@ -260,7 +256,7 @@ def save_mentor(mentor: dict, now, *, returning: User | None = None) -> User:
     (``returning``, apps.users.returning) gets their account back, active
     again, with this form's details in place of last year's."""
     country, state = resolve_location(mentor)
-    pronouns = mentor["pronounsOther"] if mentor["pronouns"] == "Other" else mentor["pronouns"]
+    pronouns = pronouns_of(mentor)
     industry = mentor["affiliation"] == "industry"
     details = {
         "background": mentor["affiliation"],
@@ -283,7 +279,7 @@ def save_mentor(mentor: dict, now, *, returning: User | None = None) -> User:
     if returning is None:
         user = User.objects.create_user(
             email=mentor["email"], first_name=mentor["firstName"], last_name=mentor["lastName"],
-            country=country, state=state, pronouns=pronouns, gender=gender_of(mentor),
+            country=country, state=state, pronouns=pronouns,
             account_status=User.AccountStatus.ACTIVE, is_active=True, activated_at=now,
         )
         RoleAssignmentHistory.objects.create(user=user, role=mentor_role, valid_from=now, valid_to=None)
@@ -292,9 +288,7 @@ def save_mentor(mentor: dict, now, *, returning: User | None = None) -> User:
         user = returning
         user.first_name, user.last_name = mentor["firstName"], mentor["lastName"]
         user.country, user.state = country, state
-        # Pronouns are optional: theirs stay unless some are sent.
-        user.pronouns = pronouns or user.pronouns
-        user.gender = gender_of(mentor)
+        user.pronouns = pronouns
         user.activate(save=False)
         user.save()
         # Their mentor role, unless they still hold it.

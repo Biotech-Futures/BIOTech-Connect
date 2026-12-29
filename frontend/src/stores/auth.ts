@@ -1,4 +1,4 @@
-import type { AboutYouAnswers } from '@/registration/registration'
+import type { PronounAnswer } from '@/utils/pronouns'
 import { defineStore } from 'pinia'
 
 import { buildSessionHeaders, ensureCsrfCookie, resetCsrfToken, setCsrfToken } from '@/utils/csrf'
@@ -35,10 +35,10 @@ interface User {
   pg_email?: string | null
   /** When they agreed to the BIOTech Futures policies; null until they have. */
   policies_agreed_at?: string | null
-  /** Their gender's asked for with a first password. */
-  needs_gender?: boolean
-  /** What who registered them gave for it, only while it's asked for. */
-  gender_given?: string
+  /** We don't have their pronouns: they're asked for, until they answer. */
+  needs_pronouns?: boolean
+  /** Likewise, a student's parent or guardian. */
+  needs_guardian?: boolean
   year_lvl?: string | null
   school_name?: string | null
   join_perm?: boolean | null
@@ -66,6 +66,8 @@ interface User {
   ment_reason?: string | null
   ment_max_groups?: number | null
   supervisor_school_name?: string | null
+  /** 'teacher' or 'parent', as they registered; '' when not known. */
+  supervisor_relationship?: string | null
   supervised_students?: Array<{
     id: number
     first_name: string
@@ -320,9 +322,8 @@ export const useAuthStore = defineStore('auth', {
     },
 
     /** ``policiesAgreed``: someone registered by others, agreeing to the
-     *  BIOTech Futures policies with it (the server asks them to), and
-     *  ``aboutYou`` their gender and pronouns, asked likewise. */
-    async setInitialPassword(password: string, policiesAgreed = false, aboutYou?: AboutYouAnswers) {
+     *  BIOTech Futures policies with it (the server asks them to). */
+    async setInitialPassword(password: string, policiesAgreed = false) {
       const csrfReady = await ensureCsrfCookie(API_BASE_URL)
       if (!csrfReady) {
         throw new Error('Could not initialize a secure session. Please refresh and try again.')
@@ -336,7 +337,7 @@ export const useAuthStore = defineStore('auth', {
         headers: buildSessionHeaders({
           includeCSRF: true
         }),
-        body: JSON.stringify({ password, ...(policiesAgreed ? { policiesAgreed } : {}), ...aboutYou })
+        body: JSON.stringify({ password, ...(policiesAgreed ? { policiesAgreed } : {}) })
       })
 
       const data = await parseResponseJson(response)
@@ -359,6 +360,33 @@ export const useAuthStore = defineStore('auth', {
       }
 
       return user
+    },
+
+    /** Their pronouns, when we don't have them (PronounsPage.vue). */
+    async givePronouns(answer: PronounAnswer) {
+      const csrfReady = await ensureCsrfCookie(API_BASE_URL)
+      if (!csrfReady) {
+        throw new Error('Could not initialize a secure session. Please refresh and try again.')
+      }
+      const response = await fetch(`${API_BASE_URL}/api/v1/users/me/pronouns/`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: buildSessionHeaders({ includeCSRF: true }),
+        body: JSON.stringify(answer)
+      })
+      const data = await parseResponseJson(response)
+      if (!response.ok) {
+        throw new ApiError(
+          normalizeApiErrorBody(
+            data,
+            'Could not save your pronouns. Please try again.',
+            response.headers.get('X-Request-ID') || undefined,
+            response.status
+          ),
+          response.status
+        )
+      }
+      this.loginWithUser(data)
     },
 
     async updateTimeZone(timezone: string) {

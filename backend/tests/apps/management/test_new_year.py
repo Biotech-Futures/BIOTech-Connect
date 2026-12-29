@@ -30,9 +30,11 @@ from apps.management.models import (
 )
 from apps.management.services.finalist_notify import SYMPOSIUM_TZ
 from apps.management.services.new_year import new_year_state
+from apps.plans.models import PlanStage, PlanTask
 from apps.resources.models import Resources
 from apps.services.models import SystemEmailLog
-from apps.submissions.models import Deadline, GroupExtension
+from apps.submissions.finalist import finalist_deadline, finalist_round_open
+from apps.submissions.models import Deadline, FinalistDeadline, GroupExtension
 from apps.submissions.services import current_cohort
 from apps.resources.models import Roles
 from apps.tasks.models import RoleTask, Task
@@ -173,6 +175,13 @@ class NewYearChangesTests(TestCase):
         self.own_task = Task.objects.create(
             name="Read the brief", task_type="individual", assigned_user=self.student, creator_role="student",
         )
+        self.plan_stage = PlanStage.objects.create(name="Plan it")
+        self.plan_task = PlanTask.objects.create(
+            stage=self.plan_stage, name="Pick a topic", audience_role="student", due_date=date(self.year, 10, 1),
+        )
+        self.deleted_plan_task = PlanTask.objects.create(
+            stage=self.plan_stage, name="Dropped", audience_role="student", deleted_at=now,
+        )
         self.role_task = RoleTask.objects.create(
             name="Sign the code of conduct", role=Roles.objects.get_or_create(role_name="student")[0],
             creator_role="global_admin",
@@ -192,6 +201,7 @@ class NewYearChangesTests(TestCase):
         )
 
         Deadline.objects.create(closes_at=now - timedelta(days=3), grace_hours=0, is_active=True)
+        FinalistDeadline.objects.create(closes_at=now - timedelta(days=1), set_by=self.admin)
         self.extension = GroupExtension.objects.create(group=self.group, extended_until=now - timedelta(days=1))
         window = RegistrationWindow.objects.create(year=self.year)
         self.late_link = RegistrationInvitation.objects.create(
@@ -236,6 +246,7 @@ class NewYearChangesTests(TestCase):
         self.assertEqual(started["counts"]["groups"], 1)
         self.assertEqual(started["counts"]["tasks"], 2)
         self.assertEqual(started["counts"]["role_tasks"], 1)
+        self.assertEqual(started["counts"]["plan_tasks"], 1)
         self.assertTrue(AuditLog.objects.filter(entity_type="challenge_year", action="start").exists())
 
     def test_people_are_deactivated_and_signed_out_but_admins_arent(self):
@@ -276,6 +287,34 @@ class NewYearChangesTests(TestCase):
         group = Groups.create_auto_named()
         self.assertEqual((group.group_name, group.year), ("BTF01", self.year + 1))
 
+    def test_tasks_role_tasks_and_the_group_plan_keep_the_year_they_are_from(self):
+        for old in (self.group_task, self.own_task, self.role_task, self.plan_stage, self.plan_task):
+            old.refresh_from_db()
+            self.assertEqual(old.year, self.year)
+        stage = PlanStage.objects.create(name="New")
+        for new in (
+            stage,
+            PlanTask.objects.create(stage=stage, name="New", audience_role="student"),
+            Task.objects.create(
+                name="New", task_type="individual", assigned_user=self.student, creator_role="student",
+            ),
+            RoleTask.objects.create(name="New", role=self.role_task.role, creator_role="global_admin"),
+        ):
+            self.assertEqual(new.year, self.year + 1)
+
+    def test_the_group_plan_is_archived_and_a_new_one_can_be_made(self):
+        for part in (self.plan_stage, self.plan_task):
+            part.refresh_from_db()
+            self.assertIsNotNone(part.archived_at)
+            self.assertIsNotNone(part.deleted_at)
+        # One deleted by hand stays deleted, not archived.
+        self.deleted_plan_task.refresh_from_db()
+        self.assertIsNone(self.deleted_plan_task.archived_at)
+        self.assertFalse(PlanStage.objects.active().exists())
+        stage = PlanStage.objects.create(name="Plan it")
+        new = PlanTask.objects.create(stage=stage, name="Pick a topic", audience_role="student")
+        self.assertEqual(list(PlanTask.objects.active()), [new])
+
     def test_an_archived_group_cant_be_restored(self):
         client = APIClient()
         client.force_authenticate(self.admin)
@@ -283,6 +322,11 @@ class NewYearChangesTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.group.refresh_from_db()
         self.assertIsNotNone(self.group.deleted_at)
+
+    def test_last_years_finalist_closing_time_is_kept_but_no_longer_closes_the_round(self):
+        self.assertIsNone(finalist_deadline())
+        self.assertTrue(finalist_round_open())
+        self.assertEqual(FinalistDeadline.objects.filter(is_active=False).count(), 1)
 
     def test_management_starts_again_empty(self):
         self.assertFalse(Deadline.objects.filter(is_active=True).exists())

@@ -27,7 +27,7 @@ const submitForm = async (page: { vm: unknown; get: (selector: string) => { trig
 }
 
 const studentCsv = () =>
-  `${registrationCsvTemplate()},,Alex,Morgan,alex@example.test,High School,10,Australia,NSW,,Biomedical Innovations,Taylor,Morgan,taylor@example.test,Parent,,\r\n`
+  `${registrationCsvTemplate()},,Alex,Morgan,alex@example.test,High School,10,Australia,NSW,Biomedical Innovations,Taylor,Morgan,taylor@example.test,Parent,,\r\n`
 
 type PageSetup = {
   currentStep: number
@@ -106,7 +106,7 @@ const prepareStudent = async (wrapper: VueWrapper) => {
     country: 'Australia',
     state: 'NSW',
     interests: ['Biomedical Innovations'],
-    gender: 'Non-binary',
+    pronouns: 'They/them',
   })
   Object.assign(setup.forms.studentIndividual.student.guardian, {
     firstName: 'Taylor',
@@ -143,7 +143,7 @@ const prepareMentor = async (wrapper: VueWrapper) => {
     wwccNumber: 'WWC0012345E',
     indigenous: 'no',
     languages: ['English'],
-    gender: 'Prefer not to answer',
+    pronouns: 'Prefer not to answer',
   })
   await wrapper.vm.$nextTick()
   // Signed on Review, as the box there would.
@@ -243,8 +243,8 @@ describe('registration gateway UI integration', () => {
         source: { method: 'student_individual' },
       },
     })
-    // Their gender, with the pronouns and photo they didn't give.
-    expect(JSON.parse(serialized).payload.students[0]).toMatchObject({ pronouns: '', gender: 'Non-binary', profilePhoto: null })
+    // Their pronouns, with the photo they didn't give.
+    expect(JSON.parse(serialized).payload.students[0]).toMatchObject({ pronouns: 'They/them', pronounsOther: '', profilePhoto: null })
     wrapper.unmount()
   })
 
@@ -416,174 +416,79 @@ describe('registration gateway UI integration', () => {
     })
   })
 
-  it('requires a separate acknowledgement for each warning', async () => {
-    const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({
-      ok: false,
-      message: 'Check both details.',
-      warnings: [
-        {
-          code: 'school_requires_confirmation',
-          field: 'studentIndividual.student.school',
-          overrideField: 'students.0.overrides.ConfirmSchoolOverride',
-          message: 'Confirm this school.',
-        },
-        {
-          code: 'name_email_requires_confirmation',
-          field: 'studentIndividual.student.email',
-          overrideField: 'students.0.overrides.ConfirmNameEmailOverride',
-          message: 'Confirm this address.',
-        },
-      ],
-    })
-    const wrapper = mountWithGateway({ submit: send })
-    await prepareStudent(wrapper)
-    await submit(wrapper)
-    // Just above Submit, after the policies: every final tick in one place.
-    const html = wrapper.html()
-    expect(html.indexOf('data-test="policies-agree"')).toBeLessThan(html.indexOf('registration-warnings'))
-    expect(html.indexOf('registration-warnings')).toBeLessThan(html.indexOf('class="form-footer"'))
-    expect(html.indexOf('class="step-content"')).toBeLessThan(html.indexOf('registration-warnings'))
-    const checkboxes = wrapper.findAll('.registration-warnings input')
-    expect(checkboxes).toHaveLength(2)
-    await checkboxes[0]!.setValue(true)
-    await submit(wrapper)
-    expect(send).toHaveBeenCalledOnce()
-    await checkboxes[1]!.setValue(true)
-    await submit(wrapper)
-    expect(send).toHaveBeenCalledTimes(2)
-    expect(send.mock.calls[1]![1]?.overrides).toEqual({
-      'students.0.overrides.ConfirmSchoolOverride': true,
-      'students.0.overrides.ConfirmNameEmailOverride': true,
-    })
-    wrapper.unmount()
-  })
+  // Submit's warnings when the boxes couldn't be checked before: a school's, an
+  // email's and the supervisor's, each on its own step.
+  const STUDENT_WARNINGS = [
+    ['studentIndividual.student.school', 'ConfirmSchoolOverride', 'Confirm this school.'],
+    ['studentIndividual.student.email', 'ConfirmNameEmailOverride', 'Confirm this address.'],
+    ['studentIndividual.supervisor.email', 'ConfirmSupervisorEmailInvalidOverride', 'Confirm their address.'],
+  ].map(([field, override, message]) => ({
+    code: 'check', field: field!, overrideField: `students.0.overrides.${override}`, message: message!,
+  }))
+  const REGISTERED = {
+    ok: true as const,
+    receipt: {
+      referenceCode: 'REG-WARN', journey: 'student_individual' as const, studentCount: 1,
+      submittedAt: '2026-10-11T05:00:00Z',
+    },
+  }
+  const ticksOf = (wrapper: VueWrapper) => wrapper.findAll('.email-check-note__tick')
 
-  it('requires explicit warning acknowledgment and resubmits with a new key', async () => {
+  it("asks for Submit's warnings under the boxes they're about, not on the last page", async () => {
     const send = vi
       .fn<RegistrationGateway['submit']>()
-      .mockResolvedValueOnce({
-        ok: false,
-        message: 'Please check.',
-        warnings: [
-          {
-            code: 'school_requires_confirmation',
-            field: 'studentIndividual.student.school',
-            overrideField: 'students.0.overrides.ConfirmSchoolOverride',
-            message: 'Confirm this school.',
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        receipt: {
-          referenceCode: 'REG-WARN',
-          journey: 'student_individual',
-          studentCount: 1,
-          submittedAt: '2026-10-11T05:00:00Z',
-        },
-      })
+      .mockResolvedValueOnce({ ok: false, message: 'Please check.', warnings: STUDENT_WARNINGS })
+      .mockResolvedValueOnce(REGISTERED)
     const wrapper = mountWithGateway({ submit: send })
+    const setup = setupOf(wrapper)
     await prepareStudent(wrapper)
     await submit(wrapper)
-    expect(wrapper.find('.registration-warnings').exists()).toBe(true)
-    expect(wrapper.find('.success-body').exists()).toBe(false)
+
+    // Each on its own step, which doesn't go on until it's ticked.
+    for (const [step, message] of [[0, 'Confirm this address.'], [1, 'Confirm this school.'], [2, 'Confirm their address.']] as const) {
+      expect(setup.currentStep).toBe(step)
+      expect(ticksOf(wrapper).map((tick) => tick.text())).toEqual([expect.stringContaining(message)])
+      await submit(wrapper)
+      expect(setup.currentStep).toBe(step)
+      expect(wrapper.get('.error-summary').text()).toContain('Tick each warning to confirm it')
+      await ticksOf(wrapper)[0]!.get('input').setValue(true)
+      expect(wrapper.find('.error-summary').exists()).toBe(false)
+      await submit(wrapper)
+    }
+
+    // Review: only the policies to tick.
+    expect(setup.currentStep).toBe(3)
+    expect(wrapper.find('.registration-warnings').exists()).toBe(false)
+    expect(wrapper.findAll('.form-surface input[type="checkbox"]')).toHaveLength(1)
+    expect(send).toHaveBeenCalledOnce()
     await submit(wrapper)
-    expect(send).toHaveBeenCalledTimes(1)
-    await wrapper.get('.registration-warnings input').setValue(true)
-    await submit(wrapper)
-    expect(send).toHaveBeenCalledTimes(2)
-    expect(send.mock.calls[1]![1]?.overrides).toEqual({
-      'students.0.overrides.ConfirmSchoolOverride': true,
-    })
+    expect(send.mock.calls[1]![1]?.overrides).toEqual(
+      Object.fromEntries(STUDENT_WARNINGS.map(({ overrideField }) => [overrideField, true])),
+    )
     expect(send.mock.calls[1]![1]?.idempotencyKey).not.toBe(send.mock.calls[0]![1]?.idempotencyKey)
     expect(wrapper.find('.success-body').exists()).toBe(true)
     wrapper.unmount()
   })
 
-  it('clears acknowledged warnings when registration data changes', async () => {
-    const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({
-      ok: false,
-      message: 'Please check.',
-      warnings: [
-        {
-          code: 'school_requires_confirmation',
-          field: 'studentIndividual.student.school',
-          overrideField: 'students.0.overrides.ConfirmSchoolOverride',
-          message: 'Confirm this school.',
-        },
-      ],
-    })
+  it("takes back only the tick of the box that's changed", async () => {
+    const send = vi.fn<RegistrationGateway['submit']>()
+      .mockResolvedValueOnce({ ok: false, message: 'Please check.', warnings: STUDENT_WARNINGS.slice(1) })
+      .mockResolvedValue(REGISTERED)
     const wrapper = mountWithGateway({ submit: send })
+    const setup = setupOf(wrapper)
     await prepareStudent(wrapper)
     await submit(wrapper)
-    await wrapper.get('.registration-warnings input').setValue(true)
-    setupOf(wrapper).forms.studentIndividual.student.school = 'Corrected High School'
+    await ticksOf(wrapper)[0]!.get('input').setValue(true)
+    setup.currentStep = 2
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('.registration-warnings').exists()).toBe(false)
-    await submit(wrapper)
-    expect(send.mock.calls[1]![1]?.overrides).toEqual({})
-    wrapper.unmount()
-  })
+    await ticksOf(wrapper)[0]!.get('input').setValue(true)
 
-  it("takes back only the edited person's warnings, keeping everyone else's ticks", async () => {
-    const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({
-      ok: false,
-      message: 'Please check.',
-      warnings: [
-        {
-          code: 'school_requires_confirmation',
-          field: 'studentIndividual.student.school',
-          overrideField: 'students.0.overrides.ConfirmSchoolOverride',
-          message: 'Confirm this school.',
-        },
-        {
-          code: 'email_unverified',
-          field: 'studentIndividual.supervisor.email',
-          overrideField: 'ConfirmSupervisorEmailInvalidOverride',
-          message: 'Confirm this address.',
-        },
-      ],
-    })
-    const wrapper = mountWithGateway({ submit: send })
-    await prepareStudent(wrapper)
-    await submit(wrapper)
-    await flushPromises()
-    for (const tick of wrapper.findAll('.registration-warnings input')) await tick.setValue(true)
-
-    setupOf(wrapper).forms.studentIndividual.supervisor.email = 'sam.teacher@example.edu.au'
+    setup.forms.studentIndividual.supervisor.email = 'sam.teacher@example.edu.au'
     await wrapper.vm.$nextTick()
-
-    const left = wrapper.findAll('.registration-warnings label')
-    expect(left.map((label) => label.text())).toEqual(['School: Confirm this school.'])
-    expect((left[0]!.get('input').element as HTMLInputElement).checked).toBe(true)
+    expect(ticksOf(wrapper)).toEqual([])
+    setup.currentStep = 3
     await submit(wrapper)
-    expect(send.mock.calls[1]![1]?.overrides).toEqual({ 'students.0.overrides.ConfirmSchoolOverride': true })
-    wrapper.unmount()
-  })
-
-  it("keeps a mentor's ticked warning when they sign", async () => {
-    const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({
-      ok: false,
-      message: 'Check this.',
-      warnings: [
-        {
-          code: 'name_email_mismatch',
-          field: 'mentor.email',
-          overrideField: 'mentor.overrides.ConfirmNameEmailOverride',
-          message: 'Check this email.',
-        },
-      ],
-    })
-    const wrapper = mountWithGateway({ submit: send })
-    await prepareMentor(wrapper)
-    await submit(wrapper)
-    await flushPromises()
-    await wrapper.get('.registration-warnings input').setValue(true)
-
-    setupOf(wrapper).forms.mentor.signature = 'data:image/png;base64,c2lnbmVkIGFnYWlu'
-    await wrapper.vm.$nextTick()
-
-    expect((wrapper.get('.registration-warnings input').element as HTMLInputElement).checked).toBe(true)
+    expect(send.mock.calls[1]![1]?.overrides).toEqual({ 'students.0.overrides.ConfirmNameEmailOverride': true })
     wrapper.unmount()
   })
 
@@ -772,30 +677,73 @@ describe('registration gateway UI integration', () => {
     wrapper.unmount()
   })
 
-  it('offers no Confirm all for a single email warning, or outside a CSV', async () => {
-    const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({
-      ok: false,
-      message: 'Check these.',
-      warnings: [
-        {
-          code: 'check',
-          field: 'studentIndividual.student.email',
-          overrideField: 'students.0.overrides.ConfirmEmailInvalidOverride',
-          message: 'Check this.',
-        },
-        {
-          code: 'check',
-          field: 'studentIndividual.student.guardian.email',
-          overrideField: 'students.0.overrides.ConfirmGuardianEmailInvalidOverride',
-          message: 'Check that.',
-        },
-      ],
-    })
-    const wrapper = mountWithGateway({ submit: send })
-    await prepareStudent(wrapper)
+  const csvPreview = async (gateway: Partial<RegistrationGateway>, rows = 3) => {
+    const send = vi.fn<RegistrationGateway['submit']>()
+    const wrapper = mountSupervisorWithGateway({ submit: send, ...gateway })
+    const setup = setupOf(wrapper)
+    setup.journey = 'supervisor_csv'
+    setup.currentStep = 1
+    setup.maxReachedStep = 1
+    setup.forms.supervisorCsv.fileName = 'students.csv'
+    const row = studentCsv().split('\r\n').at(-2)!
+    const others = Array.from({ length: rows - 1 }, (_, index) => row.replace('alex@example.test', `s${index}@example.test`))
+    setup.forms.supervisorCsv.rows = parseRegistrationCsv(`${studentCsv()}${others.join('\r\n')}\r\n`).rows
+    await wrapper.vm.$nextTick()
+    return { wrapper, setup, send }
+  }
+  const schoolWarning = (place: number) => ({
+    code: 'university_school', field: `supervisorCsv.rows.${place}.school`,
+    overrideField: `students.${place}.overrides.ConfirmSchoolOverride`, message: 'Confirm this school.',
+  })
+
+  it("checks a spreadsheet as its Preview's Continue is pressed, and needs each warning ticked there", async () => {
+    const check = vi.fn<NonNullable<RegistrationGateway['checkRegistration']>>()
+      .mockResolvedValueOnce({ ok: false, message: 'Check these.', warnings: [schoolWarning(0), schoolWarning(2)] })
+      .mockResolvedValue(null)
+    const { wrapper, setup, send } = await csvPreview({ checkRegistration: check })
+
     await submit(wrapper)
-    await vi.waitFor(() => expect(wrapper.find('.registration-warnings').exists()).toBe(true))
+    expect(setup.currentStep).toBe(1)
+    const labels = () => wrapper.findAll('.registration-warnings label')
+    expect(labels().map((label) => label.text())).toEqual([
+      'CSV row 2 - School: Confirm this school.', 'CSV row 4 - School: Confirm this school.',
+    ])
+    // One email warning or none: nothing to confirm all at once.
     expect(wrapper.find('[data-test="confirm-all-email-warnings"]').exists()).toBe(false)
+    await submit(wrapper)
+    expect(setup.currentStep).toBe(1)
+    expect(check).toHaveBeenCalledOnce()
+
+    // A row left out moves the others up a place: the last one's tick goes with it.
+    await labels()[1]!.get('input').setValue(true)
+    setup.forms.supervisorCsv.excludedRowNumbers = [2]
+    await wrapper.vm.$nextTick()
+    expect(labels().map((label) => label.text())).toEqual(['CSV row 4 - School: Confirm this school.'])
+    await submit(wrapper)
+    expect(check.mock.calls[1]![1].overrides).toEqual({ 'students.1.overrides.ConfirmSchoolOverride': true })
+
+    // Review, with nothing to tick; Submit takes what was ticked.
+    expect(setup.currentStep).toBe(2)
+    expect(wrapper.find('.registration-warnings').exists()).toBe(false)
+    send.mockResolvedValue({ ok: false, message: 'Stop here.' })
+    await submit(wrapper)
+    expect(send.mock.calls[0]![1]?.overrides).toEqual({ 'students.1.overrides.ConfirmSchoolOverride': true })
+    wrapper.unmount()
+  })
+
+  it("shows what the server refuses in a spreadsheet's row on its Preview too, and goes on when it can't check", async () => {
+    const check = vi.fn<NonNullable<RegistrationGateway['checkRegistration']>>()
+      .mockResolvedValueOnce({
+        ok: false, message: 'Taken.', fieldErrors: { 'supervisorCsv.rows.1.email': 'An account with this email already exists.' },
+      })
+      .mockRejectedValue(new Error('network down'))
+    const { wrapper, setup } = await csvPreview({ checkRegistration: check })
+    await submit(wrapper)
+    expect(setup.currentStep).toBe(1)
+    expect(wrapper.get('#csv-row-3-email-error').text()).toContain('An account with this email already exists.')
+    expect(wrapper.find('.server-error').exists()).toBe(false)
+    await submit(wrapper)
+    expect(setup.currentStep).toBe(2)
     wrapper.unmount()
   })
 
@@ -1306,7 +1254,7 @@ describe('registration gateway UI integration', () => {
     expect(submitMock).toHaveBeenCalledTimes(2)
   })
 
-  it("shows a mentor's own email warning as theirs, and sends its tick back", async () => {
+  it("asks a mentor to tick their own email's warning under it, and sends the tick back", async () => {
     const registered = successfulGateway('mentor')
     const send = vi
       .fn<RegistrationGateway['submit']>()
@@ -1325,11 +1273,17 @@ describe('registration gateway UI integration', () => {
       .mockImplementation((...args) => registered.submit(...args))
     const wrapper = mountWithGateway({ submit: send })
     await prepareMentor(wrapper)
+    const setup = setupOf(wrapper)
+    const review = setup.currentStep
     await submit(wrapper)
 
-    await vi.waitFor(() => expect(wrapper.find('.registration-warnings').exists()).toBe(true))
-    expect(wrapper.get('.registration-warnings label').text()).toBe('Your email: Check this email.')
-    await wrapper.get('.registration-warnings input').setValue(true)
+    expect(setup.currentStep).toBe(0)
+    expect(wrapper.get('.email-check-note__tick').text()).toContain('Check this email.')
+    await wrapper.get('.email-check-note__tick input').setValue(true)
+    // Back on Review, they sign again.
+    setup.currentStep = review
+    await wrapper.vm.$nextTick()
+    setup.forms.mentor.signature = 'data:image/png;base64,c2lnbmVkIGFnYWlu'
     await submit(wrapper)
 
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
@@ -1337,29 +1291,6 @@ describe('registration gateway UI integration', () => {
       overrides: { 'mentor.overrides.ConfirmNameEmailOverride': true },
     })
     await vi.waitFor(() => expect(wrapper.text()).toContain('Registration Complete'))
-  })
-
-  it("names a warning about a student's supervisor as the supervisor's email", async () => {
-    const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({
-      ok: false,
-      message: 'Check this.',
-      warnings: [
-        {
-          code: 'email_unverified',
-          field: 'studentIndividual.supervisor.email',
-          overrideField: 'ConfirmSupervisorEmailInvalidOverride',
-          message: "We couldn't confirm this address.",
-        },
-      ],
-    })
-    const wrapper = mountWithGateway({ submit: send })
-    await prepareStudent(wrapper)
-    await submit(wrapper)
-
-    await vi.waitFor(() => expect(wrapper.find('.registration-warnings').exists()).toBe(true))
-    expect(wrapper.get('.registration-warnings label').text()).toBe(
-      "Supervisor email: We couldn't confirm this address.",
-    )
   })
 
   it('tells a mentor they can sign in, with nothing for an admin to review', async () => {

@@ -4,6 +4,7 @@
     :rows="rows as unknown as Record<string, unknown>[]"
     row-key="id"
     :loading="loading"
+    :selectable="!isPast"
     :selected="selected"
     :sort="sortState"
     :page="page"
@@ -12,7 +13,7 @@
     :search="search"
     :search-placeholder="searchPlaceholder"
     :empty-message="emptyMessage"
-    :action-columns="isStudentMode ? 1 : 2"
+    :action-columns="isStudentMode || isPast ? 1 : 2"
     :two-line-rows="isStudentMode"
     clickable-rows
     :joined-details="showsInterests"
@@ -100,8 +101,17 @@
       </div>
     </template>
     <template #actions="{ row, column }">
+      <!-- A past year's: their details then, each part with its own Edit. -->
       <button
-        v-if="isStudentMode"
+        v-if="isPast"
+        type="button"
+        class="btn btn-sm btn-outline"
+        @click="emit('view', toAdminUser(row))"
+      >
+        Edit
+      </button>
+      <button
+        v-else-if="isStudentMode"
         type="button"
         class="btn btn-sm"
         :class="toAdminUser(row).groupId ? 'btn-outline' : 'btn-primary'"
@@ -158,6 +168,8 @@ const props = defineProps<{
   totalCount?: number
   emptyMessage?: string
   isStudentMode: boolean
+  /** Showing an earlier challenge year's people: Edit alone, for their details then. */
+  isPast?: boolean
   search?: string
   searchPlaceholder?: string
 }>()
