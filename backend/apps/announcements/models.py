@@ -3,6 +3,8 @@ from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
+from apps.groups.models.groups import default_group_year
+
 
 class Announcement(models.Model):
     class VisibilityScope(models.TextChoices):
@@ -23,6 +25,8 @@ class Announcement(models.Model):
     )
     published_at = models.DateTimeField(default=timezone.now)
     archived_at = models.DateTimeField(null=True, blank=True)
+    # The challenge year it's from, as a group's is.
+    year = models.PositiveSmallIntegerField(default=default_group_year)
     # Shows as New to each reader until they open it (AnnouncementSeen). Off
     # for those published before New existed, which nobody had a chance to open.
     shows_new = models.BooleanField(default=True)

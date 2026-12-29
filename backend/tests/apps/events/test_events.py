@@ -1330,7 +1330,7 @@ class EventYearTests(APITestCase):
 
     def setUp(self):
         self.admin = User.objects.create_user(email="years@t.com", password="pw", is_staff=True)
-        AdminScope.objects.create(user=self.admin, is_global=True)
+        AdminScope.objects.create(user=self.admin)
         self.student = User.objects.create_user(email="year-student@t.com", password="pw")
         now = timezone.now()
         ChallengeYear.objects.create(year=2027)

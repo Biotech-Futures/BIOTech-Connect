@@ -1,3 +1,5 @@
+import re
+
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from rest_framework import mixins, permissions, status, viewsets
@@ -8,6 +10,7 @@ from apps.audit.services import log_audit_event
 from apps.resources.models import RoleAssignmentHistory
 
 from apps.groups.models import GroupMembership
+from apps.submissions.services import current_cohort
 
 from .models import Announcement, AnnouncementSeen
 from .serializers import AnnouncementListSerializer, AnnouncementSerializer
@@ -35,7 +38,7 @@ class AnnouncementViewSet(
         return AnnouncementSerializer
 
     def get_permissions(self):
-        if self.action in {"create", "update", "partial_update", "destroy"}:
+        if self.action in {"create", "update", "partial_update", "destroy", "past_years"}:
             return [permissions.IsAdminUser()]
         return [permissions.IsAuthenticated()]
 
@@ -52,6 +55,14 @@ class AnnouncementViewSet(
         )
 
         if user.is_staff or user.is_superuser:
+            if self.action == "list":
+                # ``?year=``: a challenge year's. Without it, an earlier
+                # year's, archived by Start new year, aren't among them.
+                year = self.request.query_params.get("year") or ""
+                if re.fullmatch(r"[0-9]{4}", year):
+                    queryset = queryset.filter(year=int(year))
+                else:
+                    queryset = queryset.filter(Q(year=current_cohort()) | Q(archived_at__isnull=True))
             return queryset.order_by("-published_at")
 
         now = timezone.now()
@@ -85,6 +96,13 @@ class AnnouncementViewSet(
         audience_filter |= Q(audiences__user=user)
 
         return queryset.filter(Q(archived_at__isnull=True), audience_filter).distinct().order_by("-published_at")
+
+    @action(detail=False, methods=["get"], url_path="past-years")
+    def past_years(self, request):
+        """GET past-years/ — the earlier challenge years with announcements,
+        newest first, for an admin to look back at."""
+        years = Announcement.objects.filter(year__lt=current_cohort()).order_by("-year")
+        return Response(list(years.values_list("year", flat=True).distinct()))
 
     @action(detail=True, methods=["post"])
     def seen(self, request, pk=None):

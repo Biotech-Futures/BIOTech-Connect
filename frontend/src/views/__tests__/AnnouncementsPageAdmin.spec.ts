@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { pickAppSelect } from '@/__tests__/appSelect'
 import AnnouncementsPage from '@/views/AnnouncementsPage.vue'
 import AdminAnnouncementFormSheet from '@/components/admin/announcements/AdminAnnouncementFormSheet.vue'
 import AnnouncementCard from '@/components/announcements/AnnouncementCard.vue'
@@ -59,14 +60,29 @@ const adminUser = {
 } as never
 
 let wrapper: VueWrapper | null = null
+let pastYears: number[] = []
 
 describe('AnnouncementsPage - Admin Integration', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     mockPush.mockClear()
+    pastYears = [2026, 2025]
 
     globalThis.fetch = vi.fn((url: RequestInfo | URL) => {
       const urlStr = String(url)
+      if (urlStr.includes('/announcements/v1/past-years/')) return Promise.resolve(new Response(JSON.stringify(pastYears)))
+      // An earlier year's, over two pages.
+      const past = /[?&]year=(\d+)/.exec(urlStr)
+      if (past) {
+        const second = urlStr.includes('page=2')
+        return Promise.resolve(new Response(JSON.stringify({
+          results: [{
+            ...mockApiAnnouncements[0], id: second ? 2 : 1, title: `${past[1]}, page ${second ? 2 : 1}`,
+            archived_at: '2026-12-29T00:00:00Z'
+          }],
+          next: second ? null : `http://proxy.test/announcements/v1/?page=2&year=${past[1]}`
+        })))
+      }
       if (urlStr.includes('/announcements/v1/')) {
         return Promise.resolve({
           ok: true,
@@ -140,6 +156,47 @@ describe('AnnouncementsPage - Admin Integration', () => {
   })
 
   describe('Student Access View', () => {
+  const openPage = async (user: never) => {
+    useAuthStore().user = user
+    wrapper = mount(AnnouncementsPage, {
+      global: { stubs: { RouterLink: true, AdminAnnouncementFormSheet: true, BulkActionsBar: true } }
+    })
+    await flushPromises()
+    return wrapper
+  }
+  const titles = () => wrapper!.findAllComponents(AnnouncementCard).map((card) => card.props('announcement').title)
+
+  it("shows an admin a past year's announcements, all of them, to look at only", async () => {
+    const page = await openPage(adminUser)
+    const thisYears = titles()
+    expect(page.find('[data-test="past-announcements-year"]').exists()).toBe(false)
+
+    const button = page.get('[data-test="past-announcements"]')
+    expect(button.text()).toBe('Past Years')
+    await button.trigger('click')
+    await flushPromises()
+    expect(titles().sort()).toEqual(['2026, page 1', '2026, page 2'])
+    expect(page.find('.announcement__more-btn').exists()).toBe(false)
+
+    await pickAppSelect(page, '[data-test="past-announcements-year"]', '2025')
+    await flushPromises()
+    expect(titles().sort()).toEqual(['2025, page 1', '2025, page 2'])
+
+    expect(button.text()).toBe('This Year')
+    await button.trigger('click')
+    await flushPromises()
+    expect(titles()).toEqual(thisYears)
+    expect(page.find('[data-test="past-announcements-year"]').exists()).toBe(false)
+  })
+
+  it('has no past announcements button before a new year has started, nor for anyone else', async () => {
+    const student = await openPage(studentUser)
+    expect(student.find('[data-test="past-announcements"]').exists()).toBe(false)
+    student.unmount()
+    pastYears = []
+    expect((await openPage(adminUser)).find('[data-test="past-announcements"]').exists()).toBe(false)
+  })
+
     it('does NOT render admin buttons or dropdown menus for students', async () => {
       const auth = useAuthStore()
       auth.user = studentUser

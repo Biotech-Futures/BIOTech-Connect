@@ -8,16 +8,61 @@ recipient's.
 """
 
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.admin.services.announcement import get_announcement_by_id
 from apps.announcements.models import Announcement
 from apps.announcements.rendering import body_to_html, fill_merge_tags
+from apps.management.models import ChallengeYear, SupervisorPagesSetting
 from apps.users.models import User
 from apps.users.models.admin_scope import AdminScope
 
 LIST_URL = "/announcements/v1/"
+
+
+class PastAnnouncementTests(TestCase):
+    """An admin looks back at an earlier challenge year's announcements, which
+    Start new year archived."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(email="admin@example.com", password="testpass", is_staff=True)
+        AdminScope.objects.create(user=self.admin)
+        ChallengeYear.objects.create(year=2027)
+        now = timezone.now()
+
+        def post(title, **fields):
+            return Announcement.objects.create(
+                author_user=self.admin, title=title, body="<p>Hi</p>", visibility_scope="global",
+                published_at=now, **fields,
+            )
+
+        self.old = post("Old", year=2026, archived_at=now)
+        self.new = post("New")
+        self.put_away = post("Archived by hand", archived_at=now)
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def _titles(self, query=""):
+        response = self.client.get(LIST_URL + query)
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        return {row["title"] for row in response.data["results"]}
+
+    def test_a_past_years_are_listed_apart_from_this_years(self):
+        self.assertEqual(self.new.year, 2027)
+        self.assertEqual(self._titles(), {"New", "Archived by hand"})
+        self.assertEqual(self._titles("?year=2026"), {"Old"})
+
+    def test_the_years_to_look_back_at(self):
+        self.assertEqual(self.client.get(f"{LIST_URL}past-years/").data, [2026])
+
+    def test_only_an_admin_can_look_back(self):
+        SupervisorPagesSetting.objects.update_or_create(pk=1, defaults={"shown_from": timezone.now()})
+        reader = User.objects.create_user(email="reader@example.com", password="testpass")
+        self.client.force_authenticate(reader)
+        self.assertEqual(self._titles("?year=2026"), {"New"})
+        self.assertEqual(self.client.get(f"{LIST_URL}past-years/").status_code, status.HTTP_403_FORBIDDEN)
 
 
 class AnnouncementMergeTagFillTests(TestCase):
