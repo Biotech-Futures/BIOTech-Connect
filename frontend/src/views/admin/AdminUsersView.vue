@@ -66,6 +66,7 @@
       :total-count="totalCount"
       :empty-message="emptyMessage"
       :is-student-mode="isStudentMode"
+      :is-past="isPast"
       v-model:search="searchInput"
       :search-placeholder="isSupervisorMode ? 'Search supervisors...' : 'Name or email'"
       @view="openView"
@@ -79,8 +80,9 @@
       @row-click="onRowClick"
     >
       <!-- Role / country / state / in-group / status, beside Search. Supervisors have Search only. -->
-      <template v-if="!isSupervisorMode" #filters>
+      <template v-if="!isSupervisorMode || isPast" #filters>
         <AdminUsersFilters
+          v-if="!isSupervisorMode"
           :filters="filters"
           :is-student-mode="isStudentMode"
           :is-role-fixed="isRoleFixed"
@@ -88,6 +90,17 @@
           :states="states"
           @patch="applyFilterPatch"
         />
+        <div v-if="isPast" class="table-filter-field">
+          <label class="table-filter-label" for="people-year-filter">Year</label>
+          <AppSelect
+            id="people-year-filter"
+            v-model="pastYear"
+            class="table-filter"
+            :options="pastYearOptions"
+            :disabled="loading"
+            @change="reloadForYear"
+          />
+        </div>
       </template>
     </AdminUsersTable>
 
@@ -229,6 +242,7 @@
     <AdminUserDetailSheet
       :open="viewOpen"
       :user="detailUser"
+      :past-year="yearParam"
       @close="onViewClose"
       @updated="onDetailUpdated"
     />
@@ -244,6 +258,7 @@
 <script setup lang="ts">
 import { onMounted, ref, toRef } from 'vue'
 import { useRoute } from 'vue-router'
+import AppSelect from '@/components/AppSelect.vue'
 import BulkActionsBar from '@/components/admin/BulkActionsBar.vue'
 import ConfirmDialog from '@/components/admin/ConfirmDialog.vue'
 import StudentAssignDialog from '@/components/admin/StudentAssignDialog.vue'
@@ -348,7 +363,14 @@ const {
   runSingleRemove,
   runBatchRemove,
   load,
-  init
+  init,
+  reloadForYear,
+  pastYear,
+  pastYears,
+  pastYearOptions,
+  isPast,
+  yearParam,
+  togglePast
 } = useAdminUsersView({
   roleFilter: toRef(props, 'roleFilter'),
   noun: toRef(props, 'noun')
@@ -364,9 +386,13 @@ const openStudentImport = () => {
   studentImportOpen.value = true
 }
 
-const onStudentsImported = () => {
-  void load()
+// Someone added while looking back is this year's.
+const showAdded = () => {
+  if (isPast.value) togglePast()
+  else void load()
 }
+
+const onStudentsImported = showAdded
 
 const openCreate = () => {
   formEditUser.value = null
@@ -380,7 +406,8 @@ const openEdit = (user: AdminUser) => {
 
 
 const onFormSaved = () => {
-  void load()
+  if (formEditUser.value) void load()
+  else showAdded()
 }
 
 const onDetailUpdated = (user: AdminUser) => {
@@ -447,7 +474,10 @@ onMounted(() => {
 defineExpose({
   openCreate,
   openStudentImport,
-  loading
+  loading,
+  pastYears,
+  isPast,
+  togglePast
 })
 </script>
 

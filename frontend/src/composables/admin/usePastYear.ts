@@ -16,10 +16,14 @@ export function usePastYear(reload: () => void) {
   /** For the list's request. */
   const yearParam = computed(() => (pastYear.value === null ? undefined : Number(pastYear.value)))
 
+  /** For a list of people: an earlier year's, or this year's without those of
+   *  one who haven't come back. */
+  const peopleYear = computed(() => (isPast.value ? { year: yearParam.value } : { thisYear: true }))
+
   const togglePast = () => {
     pastYear.value = isPast.value ? null : pastYears.value[0]
     reload()
   }
 
-  return { pastYear, pastYears, pastYearOptions, isPast, yearParam, togglePast }
+  return { pastYear, pastYears, pastYearOptions, isPast, yearParam, peopleYear, togglePast }
 }

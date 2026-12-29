@@ -78,6 +78,10 @@
         </ul>
       </div>
       <p class="year__hint">
+        Admins can look at past years' events, announcements, users, groups, tasks, role tasks and
+        group plans, but can't edit them except for users and groups data.
+      </p>
+      <p class="year__hint">
         It can be started from 1 September, once submissions have closed and no email is
         sending. If an email is sending, it waits for it to finish first. Nothing is deleted.
         What's archived stays on record.
@@ -178,7 +182,7 @@ const steps: { title: string; steps: string[] }[] = [
   {
     title: 'People and Groups',
     steps: [
-      'Deactivates all student, mentor and supervisor accounts and signs them out. Admins stay active. Accounts are reactivated only by registering again.',
+      'Deactivates all student, mentor and supervisor accounts and signs them out. Admins stay active. Accounts can be reactivated by registering again.',
       'Archives all groups. Groups start with the new year and new groups start again from BTF01.',
       'The 3 Guardian tables show only students registered or reactivated in the new challenge year.'
     ]

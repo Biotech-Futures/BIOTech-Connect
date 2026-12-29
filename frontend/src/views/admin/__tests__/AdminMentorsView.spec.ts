@@ -45,7 +45,13 @@ vi.mock('@/composables/admin/useAdminMentorsView', () => ({
     onReplaceConfirmed: vi.fn(),
     sortClass: vi.fn(() => ({})),
     sortIcon: vi.fn(() => 'fa-sort'),
-    load: mocks.load
+    load: mocks.load,
+    reloadForYear: vi.fn(),
+    pastYear: ref(null),
+    pastYears: ref([]),
+    pastYearOptions: computed(() => []),
+    isPast: computed(() => false),
+    togglePast: vi.fn()
   })
 }))
 

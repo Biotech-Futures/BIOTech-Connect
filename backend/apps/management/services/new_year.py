@@ -35,6 +35,7 @@ from ..models import (
     CertificatesRelease,
     ChallengeStart,
     ChallengeYear,
+    ChallengeYearMember,
     EmailSendRun,
     FinalistEmailSettings,
     MarksRelease,
@@ -122,20 +123,32 @@ def new_year_state(now=None) -> dict:
     }
 
 
-def _people(actor, now) -> dict:
+def _people(actor, year: int, now) -> dict:
     """Deactivate and sign out every student, mentor and supervisor who can
     still sign in. Admins stay as they are, and so does whoever pressed it.
-    Chosen by profile."""
-    people = (
+    Chosen by profile. Each is noted as one of ``year``, the one that's over,
+    as is one deactivated during it: not one from a year before who never
+    came back. Their details are kept as they are now, before anything changes."""
+    from apps.admin.services.past_users import details_now
+
+    everyone = (
         User.objects.filter(
             Q(studentprofile__isnull=False) | Q(mentorprofile__isnull=False) | Q(supervisorprofile__isnull=False)
         )
         .exclude(Q(is_staff=True) | Q(is_superuser=True) | Q(adminscope__isnull=False))
-        .exclude(account_status__in=User.INACTIVE_LOGIN_STATUSES)
     )
     if getattr(actor, "pk", None):
-        people = people.exclude(pk=actor.pk)
+        everyone = everyone.exclude(pk=actor.pk)
+    people = everyone.exclude(account_status__in=User.INACTIVE_LOGIN_STATUSES)
     ids = list(people.values_list("pk", flat=True).distinct())
+    already_out = everyone.filter(
+        account_status__in=User.INACTIVE_LOGIN_STATUSES,
+    ).exclude(pk__in=ChallengeYearMember.objects.values("user_id"))
+    members = {*ids, *already_out.values_list("pk", flat=True)}
+    details = details_now(members, now)
+    ChallengeYearMember.objects.bulk_create([
+        ChallengeYearMember(year=year, user_id=pk, details=details[pk]) for pk in members
+    ], ignore_conflicts=True)
     User.objects.filter(pk__in=ids).update(account_status=User.AccountStatus.DEACTIVATED, is_active=False)
     sessions = terminate_sessions_for_users(ids)
     # A bulk update skips the signal that clears each cached sign-in, so it's
@@ -261,7 +274,7 @@ def start_new_year(actor, *, confirm_year) -> dict:
         except IntegrityError:
             raise CantStart(f"{next_year} has already been started.") from None
         now = timezone.now()
-        counts = {**_people(actor, now), **_content(now), **_management(actor, next_year, now)}
+        counts = {**_people(actor, state["year"], now), **_content(now), **_management(actor, next_year, now)}
         record.counts = counts
         record.save(update_fields=["counts"])
         log_audit_event(

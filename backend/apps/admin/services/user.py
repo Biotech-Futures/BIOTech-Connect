@@ -112,6 +112,10 @@ ROLES_WITHOUT_GEOGRAPHY = ("admin", "support")
 CO_REGISTRATION_MAX_RECOMMENDED = 5
 _CO_REGISTRATION_BLANK = {"", "none", "unassigned", "n/a", "na"}
 
+from .past_years import (
+    PAST_PERSON, chosen_year, in_group, past_account, past_people, people_of, people_past_years, then_in_group, this_years_people,
+)
+
 _UNSET = object()  # sentinel: "not provided" vs explicit None/empty
 STATUS_INVITED = User.AccountStatus.INVITED.value
 STATUS_PENDING = User.AccountStatus.PENDING.value
@@ -672,7 +676,7 @@ def _natural_key(name: str) -> list:
     return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", name or "")]
 
 
-def member_extras(user_ids) -> Dict[int, Dict[str, list]]:
+def member_extras(user_ids, year: Optional[int] = None) -> Dict[int, Dict[str, list]]:
     """Each mentor's or supervisor's weekly availability (mentors have it)
     and every group they're in, with its students counted, by user id: in a
     few queries however many."""
@@ -690,13 +694,14 @@ def member_extras(user_ids) -> Dict[int, Dict[str, list]]:
         })
     memberships = list(
         GroupMembership.objects.filter(
-            user_id__in=user_ids, left_at__isnull=True, group__deleted_at__isnull=True,
+            Q(left_at__isnull=True, group__deleted_at__isnull=True) if year is None else then_in_group(year),
+            user_id__in=user_ids,
         ).select_related("group")
     )
     students = dict(
         GroupMembership.objects.filter(
+            in_group(past=year is not None),
             group_id__in={m.group_id for m in memberships},
-            left_at__isnull=True,
             membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
         ).values_list("group_id").annotate(count=Count("id"))
     )
@@ -893,9 +898,11 @@ def get_admin_user_ids(user_ids: List[int]) -> set:
 def _build_user_filter_queryset(search: Optional[str] = None, role: Optional[str] = None,
                                 state: Optional[str] = None, active: Optional[bool] = None,
                                 in_group: Optional[str] = None, country: Optional[str] = None,
-                                include_admin_notes: bool = False):
+                                include_admin_notes: bool = False,
+                                year: Optional[int] = None, this_year: bool = False):
     """Filtered (unpaginated) user queryset shared by the list view and
-    filter-based bulk actions. Admin notes are included only for the list view;
+    filter-based bulk actions. ``year`` keeps to an earlier challenge year's
+    people, ``this_year`` leaves out those of one who haven't come back. Admin notes are included only for the list view;
     filter-based bulk actions must not select users based on private notes."""
     now = timezone.now()
     filters = Q()
@@ -929,76 +936,20 @@ def _build_user_filter_queryset(search: Optional[str] = None, role: Optional[str
     if active is not None:
         filters &= Q(is_active=active)
 
+    if year is not None:
+        filters &= people_of(year)
+    elif this_year:
+        filters &= this_years_people()
+
     users = User.objects.annotate(
         search_full_name=Concat("first_name", Value(" "), "last_name")
     )
-    return _filter_by_active_group_membership(users.filter(filters), in_group)
+    return _filter_by_active_group_membership(users.filter(filters), in_group, year)
 
 
-def query_users(page: int = 1, limit: int = 10, search: Optional[str] = None,
-               role: Optional[str] = None, state: Optional[str] = None,
-               active: Optional[bool] = None, in_group: Optional[str] = None,
-               sort_by: str = "createdAt", sort_order: str = "desc",
-               requesting_user=None, country: Optional[str] = None) -> Dict[str, Any]:
-    """
-    Query users with pagination and filters.
-    """
-    offset = (page - 1) * limit
-
-    queryset = _build_user_filter_queryset(
-        search=search, role=role, state=state, active=active, in_group=in_group,
-        country=country, include_admin_notes=True,
-    )
-
-    # Get total count
-    total = queryset.values('id').distinct().count()
-
-    # Determine sort order. Keep the public API keys aligned with adminweb.
-    sort_map = {
-        "name": ["first_name", "last_name", "id"],
-        "email": ["email", "id"],
-        "role": ["roleassignmenthistory__role__role_name", "first_name", "last_name", "id"],
-        "country": ["country__country_name", "first_name", "last_name", "id"],
-        "state": ["state__state_name", "first_name", "last_name", "id"],
-        "status": ["is_active", "first_name", "last_name", "id"],
-        "school": ["studentprofile__school_name", "first_name", "last_name", "id"],
-        "yearLevel": ["studentprofile__year_lvl", "first_name", "last_name", "id"],
-        # Padded key, not the raw column: unpadded auto-names sort "BTF10" before "BTF9".
-        "group": ["group_name_key", "first_name", "last_name", "id"],
-        "createdAt": ["date_joined", "id"],
-        "lastLogin": ["last_login", "first_name", "last_name", "id"],
-        "hasLoggedIn": ["last_login", "first_name", "last_name", "id"],
-    }
-    order_by = sort_map.get(sort_by, sort_map["createdAt"])
-
-    if sort_order == "desc":
-        order_by = [f"-{field}" if field != "id" else field for field in order_by]
-
-    if sort_by == "group":
-        queryset = queryset.annotate(
-            group_name_key=group_name_sort_key("groupmembership__group__group_name")
-        )
-
-    # Get paginated user IDs
-    user_ids = list(
-        queryset
-        .values_list('id', flat=True)
-        .distinct()
-        .order_by(*order_by)[offset:offset + limit]
-    )
-
-    if not user_ids:
-        return {
-            "msg": "Users retrieved successfully",
-            "data": {
-                "items": [],
-                "total": total,
-                "page": page,
-                "limit": limit,
-                "hasMore": False,
-            }
-        }
-
+def user_rows(user_ids: List[int], year: Optional[int] = None) -> List[Dict[str, Any]]:
+    """These accounts as Admin > Users lists them, in this order. ``year``: with
+    the groups they were in as that earlier challenge year ended."""
     # Bulk fetch all related data (6 queries instead of ~8 per user)
     users_by_id = {
         u.id: u for u in User.objects.filter(id__in=user_ids).select_related('country', 'state')
@@ -1014,7 +965,7 @@ def query_users(page: int = 1, limit: int = 10, search: Optional[str] = None,
     mentor_profiles = {
         mp.user_id: mp for mp in MentorProfile.objects.filter(user_id__in=user_ids)
     }
-    members_extra = member_extras([*mentor_profiles, *supervisor_profiles])
+    members_extra = member_extras([*mentor_profiles, *supervisor_profiles], year)
     admin_user_ids = get_admin_user_ids(user_ids)
 
     # Active role assignments
@@ -1032,11 +983,18 @@ def query_users(page: int = 1, limit: int = 10, search: Optional[str] = None,
     for gm in GroupMembership.objects.filter(
         user_id__in=user_ids, left_at__isnull=True
     ).select_related('group'):
-        if not gm.group.deleted_at:
+        if year is None and not gm.group.deleted_at:
             group_map[gm.user_id] = {
                 "id": gm.group.id,
                 "name": gm.group.group_name,
             }
+
+    # An earlier year's: named only, as there's no group to act on any more.
+    if year is not None:
+        for user_id, name in GroupMembership.objects.filter(
+            then_in_group(year), user_id__in=user_ids,
+        ).values_list("user_id", "group__group_name"):
+            group_map[user_id] = {"id": None, "name": name}
 
     last_edit_map = last_edits(user_ids)
 
@@ -1137,6 +1095,79 @@ def query_users(page: int = 1, limit: int = 10, search: Optional[str] = None,
             **last_edit_map.get(uid, _NO_EDIT),
         })
 
+    return users_list
+
+
+def query_users(page: int = 1, limit: int = 10, search: Optional[str] = None,
+               role: Optional[str] = None, state: Optional[str] = None,
+               active: Optional[bool] = None, in_group: Optional[str] = None,
+               sort_by: str = "createdAt", sort_order: str = "desc",
+               requesting_user=None, country: Optional[str] = None,
+               year: Optional[int] = None, this_year: bool = False) -> Dict[str, Any]:
+    """
+    Query users with pagination and filters. With ``year``, an earlier
+    challenge year's people, and the group each was in then.
+    """
+    offset = (page - 1) * limit
+
+    queryset = _build_user_filter_queryset(
+        search=search, role=role, state=state, active=active, in_group=in_group,
+        country=country, include_admin_notes=True, year=year, this_year=this_year,
+    )
+    years = people_past_years()
+
+    # Get total count
+    total = queryset.values('id').distinct().count()
+
+    # Determine sort order. Keep the public API keys aligned with adminweb.
+    sort_map = {
+        "name": ["first_name", "last_name", "id"],
+        "email": ["email", "id"],
+        "role": ["roleassignmenthistory__role__role_name", "first_name", "last_name", "id"],
+        "country": ["country__country_name", "first_name", "last_name", "id"],
+        "state": ["state__state_name", "first_name", "last_name", "id"],
+        "status": ["is_active", "first_name", "last_name", "id"],
+        "school": ["studentprofile__school_name", "first_name", "last_name", "id"],
+        "yearLevel": ["studentprofile__year_lvl", "first_name", "last_name", "id"],
+        # Padded key, not the raw column: unpadded auto-names sort "BTF10" before "BTF9".
+        "group": ["group_name_key", "first_name", "last_name", "id"],
+        "createdAt": ["date_joined", "id"],
+        "lastLogin": ["last_login", "first_name", "last_name", "id"],
+        "hasLoggedIn": ["last_login", "first_name", "last_name", "id"],
+    }
+    order_by = sort_map.get(sort_by, sort_map["createdAt"])
+
+    if sort_order == "desc":
+        order_by = [f"-{field}" if field != "id" else field for field in order_by]
+
+    if sort_by == "group":
+        queryset = queryset.annotate(
+            group_name_key=group_name_sort_key("groupmembership__group__group_name")
+        )
+
+    # Get paginated user IDs
+    user_ids = list(
+        queryset
+        .values_list('id', flat=True)
+        .distinct()
+        .order_by(*order_by)[offset:offset + limit]
+    )
+
+    if not user_ids:
+        return {
+            "msg": "Users retrieved successfully",
+            "data": {
+                "items": [],
+                "total": total,
+                "page": page,
+                "limit": limit,
+                "hasMore": False,
+                "past_years": years,
+            }
+        }
+
+    users_list = user_rows(user_ids, year)
+
     return {
         "msg": "Users retrieved successfully",
         "data": {
@@ -1145,6 +1176,7 @@ def query_users(page: int = 1, limit: int = 10, search: Optional[str] = None,
             "page": page,
             "limit": limit,
             "hasMore": offset + len(users_list) < total,
+            "past_years": years,
         }
     }
 
@@ -1195,11 +1227,10 @@ def query_states(requesting_user=None) -> Dict[str, Any]:
     return {"msg": "States retrieved successfully", "data": items}
 
 
-def _filter_by_active_group_membership(queryset, in_group: Optional[str]):
+def _filter_by_active_group_membership(queryset, in_group: Optional[str], year: Optional[int] = None):
     active_membership = GroupMembership.objects.filter(
+        Q(left_at__isnull=True, group__deleted_at__isnull=True) if year is None else then_in_group(year),
         user_id=OuterRef("pk"),
-        left_at__isnull=True,
-        group__deleted_at__isnull=True,
     )
 
     if in_group == "yes":
@@ -1217,8 +1248,31 @@ def _filter_by_active_group_membership(queryset, in_group: Optional[str]):
 # MUTATION FUNCTIONS (mutation.ts logic)
 # ============================================================================
 
+def _add_back(user: User, input_data: Dict[str, Any], country_id, state_id, initiated_by=None) -> Dict[str, Any]:
+    """An earlier challenge year's account, for this year with what Add user's
+    form has: a box left empty keeps what they had. A student's guardian gives
+    permission again, as when they register again. All or nothing."""
+    given = {
+        key: value for key, value in input_data.items()
+        if key not in ("email", "active", "country", "state") and value not in (None, "", [])
+    }
+    if country_id:
+        given.update(countryId=country_id, stateId=state_id)
+    with transaction.atomic():
+        user.activate()
+        if given.get("role") == "student":
+            bring_back_for_this_year(user)
+        result = update_user(user.id, given, initiated_by=initiated_by)
+        if result["data"] is None:
+            transaction.set_rollback(True)
+            return result
+        if input_data.get("active", True) is False:
+            return update_status(user.id, False, initiated_by=initiated_by)
+    return {"msg": "User added back for this year", "data": result["data"]}
+
+
 def add_users_by_role(
-    inputs: List[Dict[str, Any]], initiated_by=None, allowed_roles=None
+    inputs: List[Dict[str, Any]], initiated_by=None, allowed_roles=None, bring_back: bool = False
 ) -> List[Dict[str, Any]]:
     """Bulk create users with validation and role-specific setup.
 
@@ -1230,6 +1284,9 @@ def add_users_by_role(
     queue access and left the audit row with no actor. ``resolve_role_id`` is a
     get_or_create, so an unknown role did not fail either — it added a row to
     the roles table and carried on.
+
+    ``bring_back``: an earlier challenge year's email gets that account back
+    for this year (Add user), rather than being refused as taken.
     """
     allowed = list(ROLES if allowed_roles is None else allowed_roles)
     results = []
@@ -1261,7 +1318,10 @@ def add_users_by_role(
             continue
 
         # Check if user exists (in any case)
-        if problem == TAKEN:
+        returning = (
+            past_account(email) if problem == TAKEN and bring_back and role in ("student", "mentor", "supervisor") else None
+        )
+        if problem == TAKEN and returning is None:
             results.append({
                 "input": input_data,
                 "msg": "Email already exists",
@@ -1420,6 +1480,12 @@ def add_users_by_role(
                 })
                 continue
         
+        if returning is not None:
+            results.append({"input": input_data, **_add_back(
+                returning, {**input_data, "role": role}, country_id, state_id, initiated_by=initiated_by,
+            )})
+            continue
+
         # Create user in transaction
         try:
             with transaction.atomic():
@@ -1596,7 +1662,7 @@ def create_user(input_data: Dict[str, Any], initiated_by=None) -> Dict[str, Any]
     does not start doing that. It records the *privilege grant*, which the
     roster page already records when it hands out the same access.
     """
-    results = add_users_by_role([input_data], initiated_by=initiated_by)
+    results = add_users_by_role([input_data], initiated_by=initiated_by, bring_back=True)
     result = results[0]
     return {"msg": result["msg"], "data": result["data"]}
 
@@ -1806,14 +1872,19 @@ def _availability_slots(raw) -> tuple:
     return None, slots
 
 
-def update_user(user_id: int, input_data: Dict[str, Any], initiated_by=None) -> Dict[str, Any]:
+def update_user(
+    user_id: int, input_data: Dict[str, Any], initiated_by=None, *, past_year: bool = False,
+) -> Dict[str, Any]:
     """
-    Update user information and role.
+    Update user information and role. ``past_year``: only trying a change to an
+    earlier challenge year's copy of them (``past_users.update_past_user``).
     """
     try:
         user = User.objects.get(id=user_id)
     except User.DoesNotExist:
         return {"msg": "User not found", "data": None}
+    if not past_year and past_people([user_id]):
+        return {"msg": PAST_PERSON, "data": None}
     
     now = timezone.now()
     current_role_assignment = (
@@ -2378,6 +2449,8 @@ def bulk_update_status_by_filter(filters: Dict[str, Any], is_active: bool,
         active=active_filter if isinstance(active_filter, bool) else None,
         in_group=filters.get("inGroup"),
         country=filters.get("country"),
+        year=chosen_year(str(filters.get("year") or "")),
+        this_year=filters.get("thisYear") is True,
     )
     ids = list(queryset.values_list("id", flat=True).distinct())
 
@@ -2462,7 +2535,10 @@ def delete_user(user_id: int, initiated_by=None, force: bool = False) -> Dict[st
         return {"msg": "User not found", "data": None}
 
     before_user = fetch_user_by_id(user_id)
-    photo_key = user.profile_image_key
+    # Theirs, and any kept of them in an earlier challenge year.
+    photo_keys = {user.profile_image_key, *(
+        (details.get("photo") or {}).get("key") for details in user.challenge_years.values_list("details", flat=True)
+    )}
     try:
         with transaction.atomic():
             log_audit_event(
@@ -2480,10 +2556,10 @@ def delete_user(user_id: int, initiated_by=None, force: bool = False) -> Dict[st
             if force:
                 _purge_protecting_records(user_id)
             User.objects.filter(id=user_id).delete()
-            # Their photo's file goes too, once the delete is saved: never for
+            # Their photos' files go too, once the delete is saved: never for
             # a delete that's refused or rolled back.
-            if photo_key:
-                transaction.on_commit(lambda: delete_profile_image_file(photo_key))
+            if any(photo_keys):
+                transaction.on_commit(lambda: [delete_profile_image_file(key) for key in photo_keys])
     except ProtectedError:
         # Chat messages, uploaded resources, match runs, etc. reference the user
         # with on_delete=PROTECT. Fail cleanly (the atomic block rolls back) instead
@@ -2589,6 +2665,8 @@ def bulk_delete_users_by_filter(filters: Dict[str, Any], exclude_ids=None,
         active=active_filter if isinstance(active_filter, bool) else None,
         in_group=filters.get("inGroup"),
         country=filters.get("country"),
+        year=chosen_year(str(filters.get("year") or "")),
+        this_year=filters.get("thisYear") is True,
     )
     ids = list(queryset.values_list("id", flat=True).distinct())
 

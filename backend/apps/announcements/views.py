@@ -63,6 +63,9 @@ class AnnouncementViewSet(
                     queryset = queryset.filter(year=int(year))
                 else:
                     queryset = queryset.filter(Q(year=current_cohort()) | Q(archived_at__isnull=True))
+            elif self.action in {"update", "partial_update", "destroy"}:
+                # An earlier year's is to look at only.
+                queryset = queryset.exclude(archived_at__isnull=False, year__lt=current_cohort())
             return queryset.order_by("-published_at")
 
         now = timezone.now()

@@ -300,6 +300,57 @@ afterEach(() => {
 })
 
 describe('GroupDetailModal', () => {
+  it('takes the mentor off, and shows the group has none', async () => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (String(url).includes('/services/csrf/')) return Promise.resolve(new Response(JSON.stringify({ csrfToken: 'token' })))
+      asked.push(`${init?.method ?? 'GET'} ${url}`)
+      return Promise.resolve(new Response(JSON.stringify({ msg: 'ok', data: null }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    }))
+    const page = mount(GroupDetailModal, { props: { modelValue: true, group: groupFixture() }, attachTo: document.body })
+    await flushPromises()
+    const row = [...document.body.querySelectorAll('.group-detail__member')].find((member) => member.textContent!.includes('Marie Curie'))!
+    clickButton(row as HTMLElement, 'Remove')
+    await flushPromises()
+    clickButton(confirmDialog()!, 'Remove')
+    await flushPromises()
+    expect(asked.some((call) => /DELETE .*\/group\/1\/members\/20\/$/.test(call))).toBe(true)
+    const shown = document.body.querySelector('.group-detail')!.textContent!
+    expect(shown).not.toContain('Marie Curie')
+    expect(shown).toContain('Unassigned')
+    page.unmount()
+  })
+
+  it("corrects who was in a past year's group, with no messages to read", async () => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (String(url).includes('/services/csrf/')) return Promise.resolve(new Response(JSON.stringify({ csrfToken: 'token' })))
+      asked.push(`${init?.method ?? 'GET'} ${String(url).replace(/^.*\/admin/, '')}`)
+      return Promise.resolve(new Response(JSON.stringify({ msg: 'ok', data: { items: [] } }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    }))
+    const past = mount(GroupDetailModal, {
+      props: { modelValue: true, group: groupFixture(), pastYear: 2026 },
+      attachTo: document.body
+    })
+    await flushPromises()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('Ada Lovelace')
+    expect(text).toContain('Marie Curie')
+    expect(text).not.toContain('View Messages')
+    const press = async (label: string) => {
+      const found = [...document.body.querySelectorAll('button')].filter((button) => button.textContent!.trim() === label)
+      found.at(-1)!.click()
+      await flushPromises()
+    }
+    await press('Remove')
+    clickButton(confirmDialog()!, 'Remove')
+    await flushPromises()
+    expect(asked.find((call) => call.startsWith('DELETE'))).toContain('/group/1/members/11/?year=2026')
+    await press('Add students')
+    expect(asked.at(-1)).toMatch(/GET \/user\/\?.*inGroup=no.*year=2026/)
+    past.unmount()
+  })
+
   it('shows mentor and members on open, and messages only after clicking through', async () => {
     const fetchMock = fetchMockFor({ page1: [textMessage, gifMessage], total: 2 })
     await mountModal(fetchMock)

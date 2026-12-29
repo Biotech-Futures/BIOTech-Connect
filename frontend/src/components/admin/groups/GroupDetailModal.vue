@@ -20,23 +20,23 @@
         <section class="group-detail__section">
           <h3>Mentor</h3>
           <div
-            v-if="group.mentor"
+            v-if="mentor"
             class="group-detail__member"
           >
             <button
               type="button"
               class="group-detail__member-btn"
-              @click="openMentorDetail(group.mentor)"
+              @click="openMentorDetail(mentor)"
             >
               <div class="group-detail__member-info">
-                <span class="group-detail__member-name">{{ group.mentor.name }}</span>
-                <span class="group-detail__member-email">{{ group.mentor.email }}</span>
+                <span class="group-detail__member-name">{{ mentor.name }}</span>
+                <span class="group-detail__member-email">{{ mentor.email }}</span>
               </div>
             </button>
             <button
               type="button"
               class="btn btn-sm btn-outline"
-              @click="requestRemoveMentor(group.mentor)"
+              @click="requestRemoveMentor(mentor)"
             >
               Remove
             </button>
@@ -99,7 +99,7 @@
           </ul>
         </section>
 
-        <button type="button" class="btn btn-outline group-detail__view-messages" @click="showMessages">
+        <button v-if="!past" type="button" class="btn btn-outline group-detail__view-messages" @click="showMessages">
           <i class="fas fa-comments" aria-hidden="true"></i>
           View Messages<span v-if="messagesTotal !== null"> ({{ messagesTotal }})</span>
         </button>
@@ -114,6 +114,7 @@
         <GroupAddStudents
           :group="group"
           :remaining="remainingSeats"
+          :past-year="pastYear"
           @added="onStudentsAdded"
           @cancel="backToInfo"
         />
@@ -131,6 +132,7 @@
         <AdminUserDetailContent
           v-else-if="selectedStudent"
           :user="selectedStudent"
+          :past-year="pastYear"
           @updated="onStudentUpdated"
         />
       </template>
@@ -393,7 +395,11 @@ import { userName } from '@/utils/userFormat'
 const props = defineProps<{
   modelValue: boolean
   group: AdminGroupDetail | null
+  /** The earlier challenge year it's from, archived: who was in it, as they
+   *  were then. */
+  pastYear?: number
 }>()
+const past = computed(() => props.pastYear !== undefined)
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
@@ -420,7 +426,7 @@ const sheetDescription = computed(() => {
   if (view.value === 'student') {
     return 'Account details'
   }
-  return 'Members and message history for this group.'
+  return past.value ? 'Who was in this group when its year ended.' : 'Members and message history for this group.'
 })
 
 // --- Student Detail ------------------------------------------------------
@@ -437,7 +443,7 @@ const openStudentDetail = async (member: AdminGroupMember) => {
   studentError.value = ''
   loadingStudent.value = true
   try {
-    selectedStudent.value = await fetchAdminUser(member.id)
+    selectedStudent.value = await fetchAdminUser(member.id, props.pastYear)
   } catch (err) {
     studentError.value = err instanceof Error ? err.message : 'Could not load student details.'
   } finally {
@@ -452,7 +458,7 @@ const openMentorDetail = async (member: AdminGroupMember) => {
   studentError.value = ''
   loadingStudent.value = true
   try {
-    selectedStudent.value = await fetchAdminUser(member.id)
+    selectedStudent.value = await fetchAdminUser(member.id, props.pastYear)
   } catch (err) {
     studentError.value = err instanceof Error ? err.message : 'Could not load mentor details.'
   } finally {
@@ -480,10 +486,13 @@ const formedByLabel = computed(() => {
 // so writing to it would silently patch the parent's data (and trips
 // vue/no-mutating-props). The parent refreshes its list off the `changed` event.
 const members = ref<AdminGroupMember[]>([])
+// And its mentor, likewise: gone from here once removed.
+const mentor = ref<AdminGroupMember | null>(null)
 watch(
   () => props.group,
   (group) => {
     members.value = group ? [...group.members] : []
+    mentor.value = group?.mentor ?? null
   },
   { immediate: true }
 )
@@ -526,9 +535,10 @@ const confirmRemoveMember = async () => {
   removingMember.value = true
   removeMemberError.value = ''
   try {
-    await removeGroupMember(props.group.id, member.id)
+    await removeGroupMember(props.group.id, member.id, props.pastYear)
     const role = String(member.role || '').toLowerCase()
     if (role === 'mentor') {
+      mentor.value = null
       emit('changed', props.group.id)
       memberToRemove.value = null
     } else {
@@ -548,7 +558,7 @@ const confirmRemoveMember = async () => {
 const mutualInterests = computed<MutualInterestItem[]>(() => {
   const allMembers: AdminGroupMember[] = [
     ...members.value,
-    ...(props.group?.mentor ? [props.group.mentor] : [])
+    ...(mentor.value ? [mentor.value] : [])
   ]
   return computeMutualInterests(allMembers)
 })

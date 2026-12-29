@@ -4,7 +4,7 @@
       <div class="admin-users-detail__heading">
         <h3>Profile Photo</h3>
         <button
-          v-if="editable && editing !== 'photo'"
+          v-if="editable && !past && editing !== 'photo'"
           type="button"
           class="btn btn-outline btn-sm"
           data-test="admin-edit-photo"
@@ -119,7 +119,7 @@
             required
           />
         </div>
-        <div class="admin-users-detail__item">
+        <div v-if="!past" class="admin-users-detail__item">
           <label class="admin-users-detail__label" for="admin-detail-status">Status</label>
           <AppSelect
             size="large"
@@ -241,7 +241,8 @@
             empty-text="No supervisor matches"
           />
         </div>
-        <div class="admin-users-detail__item">
+        <!-- A past year's groups are changed on Groups. -->
+        <div v-if="!past" class="admin-users-detail__item">
           <label class="admin-users-detail__label" for="admin-detail-group">Group</label>
           <AppSelect
             size="large"
@@ -539,7 +540,7 @@
       <div class="admin-users-detail__heading">
         <h3>Groups</h3>
         <button
-          v-if="editable && editing !== 'mentorGroups'"
+          v-if="editable && !past && editing !== 'mentorGroups'"
           type="button"
           class="btn btn-outline btn-sm"
           data-test="admin-edit-mentor-groups"
@@ -869,7 +870,7 @@
       <div class="admin-users-detail__heading">
         <h3>Groups</h3>
         <button
-          v-if="editable && editing !== 'supervisorGroups'"
+          v-if="editable && !past && editing !== 'supervisorGroups'"
           type="button"
           class="btn btn-outline btn-sm"
           data-test="admin-edit-supervisor-groups"
@@ -1006,7 +1007,7 @@
       <div class="admin-users-detail__heading">
         <h3>Students ({{ user.supervisees?.length || 0 }})</h3>
         <button
-          v-if="editable && editing !== 'supervisees'"
+          v-if="editable && !past && editing !== 'supervisees'"
           type="button"
           class="btn btn-outline btn-sm"
           data-test="admin-edit-supervisees"
@@ -1221,6 +1222,9 @@ const props = withDefaults(
     user: AdminUser | null
     /** Whether a student's parts each offer Edit (not on Matched Groups). */
     editable?: boolean
+    /** The earlier challenge year these details are of, as they were then:
+     *  editing corrects that year's copy, not the account. */
+    pastYear?: number
   }>(),
   { editable: true }
 )
@@ -1228,6 +1232,11 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'updated', user: AdminUser): void
 }>()
+
+const past = computed(() => props.pastYear !== undefined)
+/** Their account, or the past year's copy of them that's open. */
+const saveUser = (userId: number, payload: Record<string, unknown>) =>
+  props.pastYear === undefined ? updateAdminUser(userId, payload) : updateAdminUser(userId, payload, props.pastYear)
 
 const hasAdminNotes = computed(() => {
   const notesHtml = adminNotesHtml.value
@@ -1270,6 +1279,8 @@ const permissionLabel = computed(() =>
 // Who a consent request would go to: a requested guardian change first, else
 // the guardian on file while consent is still missing. Mirrors the backend.
 const consentRequestTo = computed(() => {
+  // An earlier challenge year's guardian isn't asked again.
+  if (past.value) return ''
   const user = props.user
   if (!user) return null
   if (user.pendingGuardian) return user.pendingGuardian.email
@@ -1594,7 +1605,7 @@ const save = async () => {
   let updated: AdminUser | null = null
   try {
     if (Object.keys(payload).length) {
-      const result = await updateAdminUser(user.id, payload)
+      const result = await saveUser(user.id, payload)
       if (!result.data) {
         saveError.value = result.msg || 'The change could not be saved.'
         return
@@ -1759,7 +1770,7 @@ const optionLabel = (options: AppSelectOption[], value: AppSelectOption['value']
 const supervisorChanged = computed(
   () => Boolean(form.supervisorEmail) && form.supervisorEmail !== (props.user?.supervisorEmail || '').toLowerCase()
 )
-const groupChanged = computed(() => form.groupId !== (props.user?.groupId ?? null))
+const groupChanged = computed(() => !past.value && form.groupId !== (props.user?.groupId ?? null))
 
 // What Save would replace, for the popup: nothing when they had none.
 const replacing = computed(() => {
@@ -1813,7 +1824,7 @@ const commitSupervisorAndGroup = async () => {
   let updated: AdminUser | null = null
   try {
     if (supervisorChanged.value) {
-      const result = await updateAdminUser(user.id, { supervisorEmail: form.supervisorEmail })
+      const result = await saveUser(user.id, { supervisorEmail: form.supervisorEmail })
       if (!result.data) {
         saveError.value = result.msg || 'The change could not be saved.'
         return
@@ -2274,7 +2285,9 @@ const toggleConsents = async () => {
   consentsLoading.value = true
   consentsMessage.value = ''
   try {
-    consents.value = await fetchGuardianConsents(user.id)
+    const signed = await fetchGuardianConsents(user.id)
+    // Not one signed for a later year.
+    consents.value = user.asOf ? signed.filter((consent) => Date.parse(consent.signedAt) <= Date.parse(user.asOf!)) : signed
     consentsOpen.value = true
   } catch (error) {
     showConsentsMessage(apiErrorFromUnknown(error, 'Could not load the signed form.').message, true)

@@ -12,6 +12,7 @@ import {
 import { logApiError } from '@/utils/apiError'
 import { mentorConcern } from '@/utils/mentorFormat'
 import { useIdleThreshold } from '@/composables/admin/useIdleThreshold'
+import { usePastYear } from '@/composables/admin/usePastYear'
 
 export type MentorSortKey =
   | 'name'
@@ -71,6 +72,13 @@ export function useAdminMentorsView() {
     return matchedGroups.value.filter((group) => needsReplacing.has(group.mentor.mentorId))
   })
 
+  // Looking back at an earlier challenge year's mentors.
+  const reloadForYear = () => {
+    clearSelection()
+    void load()
+  }
+  const { pastYear, pastYears, pastYearOptions, isPast, peopleYear, togglePast } = usePastYear(reloadForYear)
+
   // -- Data loading -----------------------------------------------------------
 
   const load = async () => {
@@ -78,10 +86,11 @@ export function useAdminMentorsView() {
     error.value = ''
     try {
       const [detailData, matchedData] = await Promise.all([
-        fetchAdminMentorDetails(),
+        fetchAdminMentorDetails(peopleYear.value),
         fetchMatchedGroups()
       ])
-      mentors.value = detailData
+      mentors.value = detailData.mentors
+      pastYears.value = detailData.pastYears
       matchedGroups.value = matchedData
       void loadMentorPool()
     } catch (loadError) {
@@ -145,8 +154,9 @@ export function useAdminMentorsView() {
     }
     // Only active accounts are listed: a deactivated mentor is managed from the
     // Users page. Their groups still surface under "Replace Idle Mentors",
-    // which reads the unfiltered list below.
-    const visible = mentors.value.filter((mentor) => mentor.isActive)
+    // which reads the unfiltered list below. An earlier year's are all listed:
+    // Start new year deactivated them.
+    const visible = mentors.value.filter((mentor) => isPast.value || mentor.isActive)
     return [...visible].sort((a, b) => comparators[sortState.value.key](a, b) * direction)
   })
 
@@ -242,6 +252,12 @@ export function useAdminMentorsView() {
   }
 
   return {
+    reloadForYear,
+    pastYear,
+    pastYears,
+    pastYearOptions,
+    isPast,
+    togglePast,
     loading,
     statusBusy,
     error,

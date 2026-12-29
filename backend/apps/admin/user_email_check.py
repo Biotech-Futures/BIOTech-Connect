@@ -35,6 +35,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.admin.permissions import IsAdminScoped
+from apps.admin.services.past_years import past_account
 from apps.users import email_verification
 from apps.common.role_names import ROLE_STUDENT, ROLE_SUPERVISOR
 from apps.users.models import StudentProfile, SupervisorProfile, User
@@ -133,6 +134,9 @@ def _check(item, answers):
         return {"ok": True}
     if item["kind"] == "account":
         problem = account_email_problem(email, user_id=item["userId"])
+        # Adding an earlier challenge year's person brings their account back.
+        if problem == TAKEN and not item["userId"] and past_account(email):
+            problem = None
     else:
         problem = guardian_email_problem(email, item["accountEmail"])
     if problem:

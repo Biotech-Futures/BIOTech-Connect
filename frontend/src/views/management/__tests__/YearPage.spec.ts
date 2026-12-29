@@ -220,6 +220,13 @@ describe('Start new year', () => {
     expect(button(wrapper).attributes('disabled')).toBeUndefined()
   })
 
+  it("says which past years' data can be edited, just before when it can be started", async () => {
+    const wrapper = await mountPage()
+    expect(wrapper.text().replace(/\s+/g, ' ')).toMatch(
+      /tasks, role tasks and group plans, but can't edit them except for users and groups data\. ?It can be started from 1 September/
+    )
+  })
+
   it('starts only once the next year is typed, then says what it changed', async () => {
     startMock.mockResolvedValue(yearState({
       year: 2027,

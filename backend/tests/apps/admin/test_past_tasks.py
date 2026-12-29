@@ -1,11 +1,13 @@
-"""Admin > Tasks, Role Tasks and Group Plans, looking back at an earlier challenge year:
+"""Admin > Tasks, Role Tasks and Group Plans and Groups, looking back at an earlier challenge year:
 the rows Start new year archived (?year=), and the years there are."""
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.groups.models import Groups
+from apps.groups.models import GroupMembership, Groups
 from apps.management.models import ChallengeYear
 from apps.plans.models import PlanStage, PlanTask
 from apps.resources.models import Roles
@@ -15,6 +17,7 @@ from apps.users.models import AdminScope
 User = get_user_model()
 TASKS, ROLE_TASKS = "/api/v1/admin/task/", "/api/v1/admin/role-task/"
 PLAN_STAGES, PLAN_TASKS = "/api/v1/admin/plan-stage/", "/api/v1/admin/plan-task/"
+GROUPS = "/api/v1/admin/group/"
 
 
 class PastTaskTests(TestCase):
@@ -87,7 +90,40 @@ class PastTaskTests(TestCase):
             self.assertEqual(self.client.get(url, {"year": "last"}).status_code, 400, url)
             self.assertEqual(self.client.delete(f"{url}{PlanStage.objects.get(name='Old').pk}/").status_code, 404, url)
 
+    def test_a_past_years_groups_with_who_was_in_them_then(self):
+        now = timezone.now()
+        made = now - timedelta(days=40)
+        old = Groups.objects.create(group_name="BTF07", year=2026, created_at=made, deleted_at=now, archived_at=now)
+        Groups.objects.create(group_name="BTF08", year=2026, created_at=made, deleted_at=now)
+
+        def member(name, role, group, left_at):
+            user = User.objects.create_user(email=f"{name}@example.com", first_name=name, password="pw")
+            GroupMembership.objects.create(
+                group=group, user=user, membership_role=role, joined_at=now - timedelta(days=30), left_at=left_at,
+            )
+
+        member("Ava", "student", old, now)
+        member("Kai", "student", old, now)
+        member("Grace", "mentor", old, now)
+        # Out of it before the year ended.
+        member("Gone", "student", old, now - timedelta(days=3))
+        member("Before", "mentor", old, now - timedelta(days=3))
+
+        data = self._list(GROUPS)
+        self.assertEqual([group["name"] for group in data["items"]], ["BTF01"])
+        self.assertEqual(data["past_years"], [2026])
+        data = self._list(GROUPS, year=2026)
+        self.assertEqual((data["total"], [group["name"] for group in data["items"]]), (1, ["BTF07"]))
+        group = data["items"][0]
+        self.assertEqual(sorted(person["name"] for person in group["members"]), ["Ava", "Kai"])
+        self.assertEqual(group["mentor"]["name"], "Grace")
+        for query, total in (
+            ({"search": "kai"}, 1), ({"search": "gone"}, 0), ({"search": "btf07"}, 1),
+            ({"mentorStatus": "matched"}, 1), ({"mentorStatus": "unmatched"}, 0), ({"sortBy": "members"}, 1),
+        ):
+            self.assertEqual(self._list(GROUPS, year=2026, **query)["total"], total, query)
+
     def test_only_for_an_admin(self):
         self.client.force_authenticate(User.objects.create_user(email="student@example.com", password="pw"))
-        for url in (TASKS, ROLE_TASKS, PLAN_STAGES, PLAN_TASKS):
+        for url in (TASKS, ROLE_TASKS, PLAN_STAGES, PLAN_TASKS, GROUPS):
             self.assertEqual(self.client.get(url, {"year": 2026}).status_code, 403, url)

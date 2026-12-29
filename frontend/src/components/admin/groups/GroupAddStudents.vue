@@ -64,6 +64,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
+  addPastGroupMembers,
   confirmStudentAssignments,
   fetchAdminUsers,
   type AdminGroupDetail,
@@ -75,6 +76,8 @@ const props = defineProps<{
   group: AdminGroupDetail
   /** Free student seats left in the group, computed by the parent from its live member list. */
   remaining: number
+  /** The earlier challenge year the group is from: its own students, then. */
+  pastYear?: number
 }>()
 
 const emit = defineEmits<{
@@ -109,6 +112,7 @@ const loadStudents = async () => {
       limit: 100,
       role: 'student',
       inGroup: 'no',
+      year: props.pastYear,
       search: search.value.trim() || undefined
     })
     if (current !== requestId) return
@@ -145,10 +149,14 @@ const confirm = async () => {
   busy.value = true
   submitError.value = ''
   try {
-    await confirmStudentAssignments(
-      picked.map((student) => ({ studentId: student.id, groupId: props.group.id })),
-      { onlyUngrouped: true }
-    )
+    if (props.pastYear !== undefined) {
+      await addPastGroupMembers(props.group.id, props.pastYear, picked.map((student) => student.id))
+    } else {
+      await confirmStudentAssignments(
+        picked.map((student) => ({ studentId: student.id, groupId: props.group.id })),
+        { onlyUngrouped: true }
+      )
+    }
     emit('added', picked)
   } catch (err) {
     logApiError('admin.groups.add-students', err)
