@@ -63,8 +63,8 @@ OWN = {
     "mentor": ("mentor", MENTOR_NAME),
     "supervisor_self": ("supervisor", SUPERVISOR_NAME),
 }
-# The account each kind signs in to instead of registering again. Told by its
-# profile, not its role: a student's role ends weeks after they register.
+# The account each kind signs in to instead of registering again, told by its
+# profile.
 OWN_PROFILES = {"student": StudentProfile, "mentor": MentorProfile, "supervisor_self": SupervisorProfile}
 SAME_AS_STUDENT = {
     "guardian": (GUARDIAN_IS_SELF, "guardian_same_as_student"),

@@ -9,7 +9,7 @@
         <h3 class="card-title">Finalist Submissions</h3>
       </div>
       <!-- Its subheading, as Finalist Presentation's Presentation Times. -->
-      <h3 class="finalist-presentation__section-title">Close Submissions</h3>
+      <h3 class="finalist-presentation__section-title">Finalist Submissions Deadline</h3>
       <p class="finalist-close__hint">
         Finalist teams can upload, change and submit their slides until this time. After it,
         nothing more can be submitted, though admins can still make changes for a team. Times are

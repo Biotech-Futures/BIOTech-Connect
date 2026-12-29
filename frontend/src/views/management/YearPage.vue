@@ -193,9 +193,10 @@ const steps: { title: string; steps: string[] }[] = [
   {
     title: 'Management',
     steps: [
-      'Archives all role tasks.',
+      'Archives all tasks, role tasks.',
+      'Archives all group plans.',
       'Resets the sent progress of every email.',
-      'Clears these dates: Registration Start and End, Challenge Start, Pages Visibility, Submission Deadline, Symposium (with Confirm Attendance and Slides Due) and Results (Survey Closes).',
+      'Clears these dates: Registration Start and End, Challenge Start, Pages Visibility, Submission Deadline, Finalist Submissions Deadline, Symposium (with Confirm Attendance and Slides Due) and Results (Survey Closes).',
       "Archives late registration links, extensions, slot allocations, marks and certificates. Resets each supervisor's late registration permission and resource visibility.",
       'Clears the Symposium registration link and the feedback survey link.'
     ]
@@ -243,6 +244,7 @@ const COUNTED: [key: string, one: string, many: string][] = [
   ['groups', 'group archived', 'groups archived'],
   ['tasks', 'task archived', 'tasks archived'],
   ['role_tasks', 'role task archived', 'role tasks archived'],
+  ['plan_tasks', 'group plan task archived', 'group plan tasks archived'],
   ['events', 'event archived', 'events archived'],
   ['announcements', 'announcement archived', 'announcements archived'],
   ['resources', 'resource hidden', 'resources hidden'],

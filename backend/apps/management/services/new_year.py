@@ -2,8 +2,8 @@
 challenge year in one go. Last year's students, mentors and supervisors are
 signed out and deactivated (registering again brings an account back); its
 groups, with their chats and submissions, its group, individual and role
-tasks, its events and its announcements are archived; and Management's dates, links, releases and
-email progress start again empty. Nothing is deleted: what's archived stays
+tasks, its group plan, its events and its announcements are archived; and
+Management's dates, links, releases and email progress start again empty. Nothing is deleted: what's archived stays
 on record. The marking rubrics, presentation times, Document Setup and the
 Known Universities list are left as they are."""
 from __future__ import annotations
@@ -21,9 +21,10 @@ from apps.audit.services import log_audit_event
 from apps.events.models import Events
 from apps.grading.models import FinalistFlag
 from apps.groups.models import GroupMembership, Groups
+from apps.plans.models import PlanStage, PlanTask
 from apps.resources.models import Resources
 from apps.services.models import SystemEmailLog
-from apps.submissions.models import Deadline, GroupExtension
+from apps.submissions.models import Deadline, FinalistDeadline, GroupExtension
 from apps.submissions.services import current_cohort
 from apps.tasks.models import RoleTask, Task
 from apps.users.backends import user_cache_key
@@ -124,8 +125,7 @@ def new_year_state(now=None) -> dict:
 def _people(actor, now) -> dict:
     """Deactivate and sign out every student, mentor and supervisor who can
     still sign in. Admins stay as they are, and so does whoever pressed it.
-    Chosen by profile, not role: a student's role ends weeks after they
-    register."""
+    Chosen by profile."""
     people = (
         User.objects.filter(
             Q(studentprofile__isnull=False) | Q(mentorprofile__isnull=False) | Q(supervisorprofile__isnull=False)
@@ -177,12 +177,15 @@ def _content(now) -> dict:
 
 
 def _management(actor, next_year: int, now) -> dict:
-    """Start Management's year again: last year's role tasks put away, every
-    email's sent progress, its dates and links cleared, last year's late
+    """Start Management's year again: last year's role tasks and group plan
+    put away, every email's sent progress, its dates and links cleared, last year's late
     links, extensions and releases put away, and each supervisor's late
     registration permission reset."""
     # The tasks given to everyone with a role, so the new year's don't see last year's.
     role_tasks = RoleTask.objects.filter(deleted_at__isnull=True).update(deleted_at=now, archived_at=now)
+    # Every group follows the one plan: the new year's is made afresh.
+    plan_tasks = PlanTask.objects.filter(deleted_at__isnull=True).update(deleted_at=now, archived_at=now)
+    PlanStage.objects.filter(deleted_at__isnull=True).update(deleted_at=now, archived_at=now)
     emails = EmailSendRun.objects.exclude(key__startswith=QUEUE_KEY).update(
         started_at=None, started_by=None, finished_at=None, due=0, emailed=0, failed=0,
         error="", missed=[], connections=None,
@@ -191,9 +194,11 @@ def _management(actor, next_year: int, now) -> dict:
     # So Resend on System Emails' Log can't send last year's misses again.
     SystemEmailLog.objects.update(missed=[])
 
-    # The dates: last year's deadline is kept as a record but no longer in
-    # force, and the new year's registration stays closed until it has dates.
+    # The dates: last year's deadline and finalist closing time are kept as a
+    # record but no longer in force, and the new year's registration stays
+    # closed until it has dates.
     Deadline.objects.filter(is_active=True).update(is_active=False)
+    FinalistDeadline.objects.filter(is_active=True).update(is_active=False)
     window, _ = RegistrationWindow.objects.get_or_create(year=next_year)
     window.opens_at = window.closes_at = None
     window.closed_until_set = True
@@ -232,7 +237,8 @@ def _management(actor, next_year: int, now) -> dict:
     times.times_shown = False
     times.save(update_fields=["times_shown"])
     return {
-        "role_tasks": role_tasks, "emails": emails, "late_links": late_links, "extensions": extensions,
+        "role_tasks": role_tasks, "plan_tasks": plan_tasks, "emails": emails, "late_links": late_links,
+        "extensions": extensions,
     }
 
 

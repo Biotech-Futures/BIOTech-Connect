@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import json
 import uuid
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import datetime, timezone as dt_timezone
 from urllib.parse import quote
 
 from django.conf import settings
@@ -651,10 +651,10 @@ def save_student(student, supervisor, now, *, registered_by, lookups=None):
             country=country, state=state, pronouns=pronouns,
             account_status=User.AccountStatus.ACTIVE, is_active=True, activated_at=now,
         )
-    RoleAssignmentHistory.objects.create(
-        user=user, role=lookups.role, valid_from=now,
-        valid_to=now + timedelta(weeks=6),
-    )
+    # The student role, unless they still hold it. It has no end date, as a
+    # mentor's and a supervisor's hasn't: Start new year deactivates them.
+    if not (returning and user_has_role(user, ROLE_STUDENT)):
+        RoleAssignmentHistory.objects.create(user=user, role=lookups.role, valid_from=now, valid_to=None)
     sup = lookups.supervisor(supervisor["email"])
     guardian = student["guardian"]
     has_guardian = all(guardian.get(field) for field in ("firstName", "lastName", "email"))
