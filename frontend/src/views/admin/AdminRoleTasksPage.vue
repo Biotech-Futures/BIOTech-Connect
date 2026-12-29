@@ -11,35 +11,6 @@
     </div>
 
     <div class="admin-role-tasks__main">
-      <div class="admin-role-tasks__table-toolbar">
-        <AppSelect
-          v-if="isPast"
-          v-model="pastYear"
-          class="admin-role-tasks__past-year app-input"
-          :options="pastYearOptions"
-          :disabled="loading"
-          aria-label="Challenge year"
-          data-test="past-tasks-year"
-          @change="reloadFromFirstPage"
-        />
-        <button
-          v-if="pastYears.length"
-          type="button"
-          class="btn btn-outline"
-          :class="{ 'btn-outline--white': isPast }"
-          data-test="past-tasks"
-          :disabled="loading || saving || taskActionBusy"
-          @click="togglePast"
-        >
-          <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
-          <span>{{ isPast ? 'This Year' : 'Past Years' }}</span>
-        </button>
-        <button type="button" class="btn btn-primary" :disabled="loading || saving || taskActionBusy" @click="openCreate">
-          <i class="fas fa-plus" aria-hidden="true"></i>
-          <span>Add Role Task</span>
-        </button>
-      </div>
-
       <p v-if="error" class="admin-role-tasks__error" role="alert">
         <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
         <span>{{ error }}</span>
@@ -57,27 +28,65 @@
         </button>
       </BulkActionsBar>
 
-      <AdminDataTable
-        :columns="isPast ? pastColumns : columns"
+      <AppDataTable
+        :columns="columns"
         :rows="tableRows"
         row-key="id"
         :loading="loading"
         :selectable="!isPast"
         :selected="selectedIds"
-        :sort-state="sortState"
-        :show-pagination="true"
+        :sort="sortState"
         :page="page"
         :page-size="limit"
         :total-count="totalCount"
-        :page-size-options="PAGE_SIZE_OPTIONS"
+        v-model:search="searchInput"
+        search-placeholder="Name or description"
+        two-line-rows
         empty-message="No role tasks found."
-        pager-label="Role tasks pagination"
-        select-all-label="Select all role tasks on this page"
+        :action-columns="2"
         @update:selected="onSelectedChange"
         @update:sort="onSortChange"
-        @page-change="onPageChange"
-        @page-size-change="onPageSizeChange"
+        @update:page="onPageChange"
+        @update:page-size="onPageSizeChange"
       >
+        <template v-if="isPast" #filters>
+          <div class="table-filter-field">
+            <label class="table-filter-label" for="role-task-year-filter">Year</label>
+            <AppSelect
+              id="role-task-year-filter"
+              v-model="pastYear"
+              class="table-filter"
+              :options="pastYearOptions"
+              :disabled="loading"
+              data-test="past-tasks-year"
+              @change="reloadFromFirstPage"
+            />
+          </div>
+        </template>
+        <template #search-side>
+          <button
+            v-if="pastYears.length"
+            type="button"
+            class="btn btn-outline admin-role-tasks__add"
+            :class="{ 'btn-outline--white': isPast }"
+            data-test="past-tasks"
+            :disabled="loading || saving || taskActionBusy"
+            @click="togglePast"
+          >
+            <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+            <span>{{ isPast ? 'This Year' : 'Past Years' }}</span>
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary admin-role-tasks__add"
+            :disabled="loading || saving || taskActionBusy"
+            @click="openCreate"
+          >
+            <i class="fas fa-plus" aria-hidden="true"></i>
+            <span>Add Role Task</span>
+          </button>
+        </template>
+
         <template #cell-name="{ row }">
           <div class="admin-role-tasks__primary">
             <strong>{{ toRoleTask(row).name }}</strong>
@@ -100,27 +109,28 @@
           </span>
         </template>
 
-        <template #cell-actions="{ row }">
-          <div class="admin-role-tasks__row-actions">
-            <button
-              type="button"
-              class="btn btn-sm btn-outline"
-              :disabled="loading || saving || taskActionBusy"
-              @click.stop="openEdit(toRoleTask(row))"
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              class="btn btn-sm btn-outline"
-              :disabled="loading || saving || taskActionBusy"
-              @click.stop="openSingleDelete(toRoleTask(row))"
-            >
-              Delete
-            </button>
-          </div>
+        <!-- Edit | Delete, each in its own column. -->
+        <template v-if="!isPast" #actions="{ row, column }">
+          <button
+            v-if="column === 0"
+            type="button"
+            class="btn btn-sm btn-outline"
+            :disabled="loading || saving || taskActionBusy"
+            @click.stop="openEdit(toRoleTask(row))"
+          >
+            Edit
+          </button>
+          <button
+            v-else
+            type="button"
+            class="btn btn-sm btn-outline"
+            :disabled="loading || saving || taskActionBusy"
+            @click.stop="openSingleDelete(toRoleTask(row))"
+          >
+            Delete
+          </button>
         </template>
-      </AdminDataTable>
+      </AppDataTable>
 
       <AdminRoleTaskFormSheet
         v-model="formOpen"
@@ -161,11 +171,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import AdminDataTable, {
-  type AdminColumn,
-  type SortState
-} from '@/components/admin/AdminDataTable.vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import AppDataTable, { type DataTableColumn, type DataTableSort } from '@/components/AppDataTable.vue'
 import AppSelect from '@/components/AppSelect.vue'
 import BulkActionsBar from '@/components/admin/BulkActionsBar.vue'
 import ConfirmDialog from '@/components/admin/ConfirmDialog.vue'
@@ -183,32 +190,31 @@ import {
 } from '@/utils/adminAPI'
 import { usePastYear } from '@/composables/admin/usePastYear'
 import { logApiError } from '@/utils/apiError'
+import { DATA_TABLE_TWO_LINE_ROW_HEIGHT, fitPageSize, serverPageLimit } from '@/utils/dataTable'
 import { formatShortDate } from '@/utils/date'
-
-const PAGE_SIZE_OPTIONS = [25, 50, 100]
 
 type RoleOption = { id?: number; roleName: string }
 
-const columns: AdminColumn[] = [
+const columns: DataTableColumn[] = [
   { key: 'name', label: 'Name', sortable: true },
-  { key: 'role', label: 'Role', sortable: true, align: 'center' },
-  { key: 'due', label: 'Due', sortable: true, align: 'center' },
-  { key: 'progress', label: 'Progress', align: 'center' },
-  { key: 'actions', label: 'Actions', align: 'right' }
+  { key: 'role', label: 'Role', sortable: true },
+  { key: 'due', label: 'Due', sortable: true },
+  { key: 'progress', label: 'Progress', sortable: false }
 ]
-const pastColumns = columns.filter(({ key }) => key !== 'actions')
 
 const roleTasks = ref<AdminRoleTask[]>([])
 const totalCount = ref(0)
 const page = ref(1)
-const limit = ref(25)
+const limit = ref(fitPageSize(DATA_TABLE_TWO_LINE_ROW_HEIGHT))
+const searchInput = ref('')
+let searchTimer: ReturnType<typeof setTimeout> | null = null
 const selectedIds = ref<Array<string | number>>([])
 const loading = ref(false)
 const saving = ref(false)
 const taskActionBusy = ref(false)
 const error = ref('')
 const formError = ref('')
-const sortState = ref<SortState>({ key: 'due', direction: 'asc' })
+const sortState = ref<DataTableSort>({ key: 'due', direction: 'asc' })
 const formOpen = ref(false)
 const editingRoleTask = ref<AdminRoleTask | null>(null)
 const roles = ref<RoleOption[]>([])
@@ -273,7 +279,8 @@ const load = async () => {
   try {
     const data = await fetchAdminRoleTasks({
       page: page.value,
-      limit: limit.value,
+      limit: serverPageLimit(limit.value),
+      search: searchInput.value.trim() || undefined,
       sortBy: sortState.value.key as AdminRoleTaskSortBy,
       sortOrder: sortState.value.direction,
       year: yearParam.value
@@ -453,7 +460,15 @@ const confirmBulkDelete = async () => {
   }
 }
 
-const onSortChange = (next: SortState) => {
+watch(searchInput, () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    clearSelection()
+    reloadFromFirstPage()
+  }, 350)
+})
+
+const onSortChange = (next: DataTableSort) => {
   sortState.value = next
   clearSelection()
   reloadFromFirstPage()
@@ -509,29 +524,10 @@ onMounted(() => {
   gap: 1rem;
 }
 
-.admin-role-tasks__past-year {
-  width: 7rem;
-}
-
-.admin-role-tasks__table-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.75rem;
-}
-
-.admin-role-tasks__table-toolbar .btn {
+.admin-role-tasks__add {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-}
-
-.admin-role-tasks__row-actions {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.4rem;
 }
 
 .admin-role-tasks__error {
@@ -594,10 +590,4 @@ onMounted(() => {
   font-weight: 600;
 }
 
-@media (max-width: 640px) {
-  .admin-role-tasks__table-toolbar .btn {
-    justify-content: center;
-    width: 100%;
-  }
-}
 </style>

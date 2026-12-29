@@ -52,6 +52,7 @@ from apps.admin.services.known_university import (
     rename_known_university,
 )
 from apps.admin.services.plan_progress import get_plan_progress
+from .services.past_years import chosen_year
 from apps.admin.services.plan_stage import (
     create_plan_stage,
     delete_plan_stage,
@@ -1480,6 +1481,7 @@ class AdminRoleTaskListCreateView(APIView):
             limit=query.validated_data["limit"],
             sort_by=request.query_params.get("sortBy", "createdAt"),
             sort_order=request.query_params.get("sortOrder", "desc"),
+            search=(request.query_params.get("search") or "").strip() or None,
             year=query.validated_data["year"],
         )
         return Response(result)
@@ -2111,7 +2113,7 @@ class AdminPlanStageListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsAdminScoped]
 
     def get(self, request):
-        return Response(list_plan_stages())
+        return Response(list_plan_stages(year=chosen_year(request.query_params.get("year"))))
 
     def post(self, request):
         result, code = create_plan_stage(request.data, actor=request.user)
@@ -2136,7 +2138,7 @@ class AdminPlanStageDetailView(APIView):
 
 class AdminPlanTaskListCreateView(APIView):
     """GET/POST /api/v1/admin/plan-task/ — paginated task list / create task.
-    GET accepts ``?page=&limit=&sortBy=position|name|due|createdAt&sortOrder=asc|desc``
+    GET accepts ``?page=&limit=&sortBy=position|name|due|createdAt&sortOrder=asc|desc&year=``
     and rejects invalid query values with 400."""
 
     permission_classes = [IsAuthenticated, IsAdminScoped]
@@ -2148,6 +2150,7 @@ class AdminPlanTaskListCreateView(APIView):
             sort_by=request.query_params.get("sortBy"),
             sort_order=request.query_params.get("sortOrder"),
             stage_id=request.query_params.get("stage_id"),
+            year=chosen_year(request.query_params.get("year")),
         )
         return Response(result, status=code)
 

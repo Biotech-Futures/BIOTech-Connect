@@ -1,4 +1,4 @@
-"""Admin > Tasks and Role Tasks, looking back at an earlier challenge year:
+"""Admin > Tasks, Role Tasks and Group Plans, looking back at an earlier challenge year:
 the rows Start new year archived (?year=), and the years there are."""
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -7,12 +7,14 @@ from rest_framework.test import APIClient
 
 from apps.groups.models import Groups
 from apps.management.models import ChallengeYear
+from apps.plans.models import PlanStage, PlanTask
 from apps.resources.models import Roles
 from apps.tasks.models import RoleTask, RoleTaskCompletion, Task
 from apps.users.models import AdminScope
 
 User = get_user_model()
 TASKS, ROLE_TASKS = "/api/v1/admin/task/", "/api/v1/admin/role-task/"
+PLAN_STAGES, PLAN_TASKS = "/api/v1/admin/plan-stage/", "/api/v1/admin/plan-task/"
 
 
 class PastTaskTests(TestCase):
@@ -53,7 +55,8 @@ class PastTaskTests(TestCase):
             self.assertEqual([row["name"] for row in data["items"]], ["Old"], url)
             self.assertEqual(data["total"], 1, url)
             self.assertEqual(self._list(url, year=2025)["items"], [], url)
-        self.assertEqual(self._list(TASKS, year=2026, search="nothing")["items"], [])
+            self.assertEqual(self._list(url, year=2026, search="nothing")["items"], [], url)
+            self.assertEqual(self._list(url, year=2026, search="ol")["total"], 1, url)
 
     def test_a_past_role_task_says_how_many_completed_it(self):
         self.assertEqual(self._list(ROLE_TASKS, year=2026)["items"][0]["completed_count"], 2)
@@ -64,7 +67,27 @@ class PastTaskTests(TestCase):
             self.assertEqual(self.client.patch(address, {"name": "X"}, format="json").status_code, 404, url)
             self.assertEqual(self.client.delete(address).status_code, 404, url)
 
+    def test_a_past_years_group_plan(self):
+        now = timezone.now()
+        away = {"year": 2026, "deleted_at": now, "archived_at": now}
+        old, new = PlanStage.objects.create(name="Old", **away), PlanStage.objects.create(name="New")
+        for name, stage, fields in (
+            ("Old", old, away), ("Deleted by hand", old, {"year": 2026, "deleted_at": now}), ("New", new, {}),
+        ):
+            PlanTask.objects.create(stage=stage, name=name, audience_role="student", **fields)
+
+        for query, name in (({}, "New"), ({"year": 2026}, "Old")):
+            stages = self._list(PLAN_STAGES, **query)["items"]
+            self.assertEqual([(stage["name"], stage["task_count"]) for stage in stages], [(name, 1)])
+            tasks = self._list(PLAN_TASKS, **query)
+            self.assertEqual([task["name"] for task in tasks["items"]], [name])
+            self.assertEqual(tasks["past_years"], [2026])
+        self.assertEqual(self._list(PLAN_TASKS, year=2026, stage_id=new.pk)["items"], [])
+        for url in (PLAN_STAGES, PLAN_TASKS):
+            self.assertEqual(self.client.get(url, {"year": "last"}).status_code, 400, url)
+            self.assertEqual(self.client.delete(f"{url}{PlanStage.objects.get(name='Old').pk}/").status_code, 404, url)
+
     def test_only_for_an_admin(self):
         self.client.force_authenticate(User.objects.create_user(email="student@example.com", password="pw"))
-        for url in (TASKS, ROLE_TASKS):
+        for url in (TASKS, ROLE_TASKS, PLAN_STAGES, PLAN_TASKS):
             self.assertEqual(self.client.get(url, {"year": 2026}).status_code, 403, url)

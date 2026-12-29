@@ -441,7 +441,7 @@ h5 {
   border: 1px solid var(--border-light);
 }
 
-/* White wherever it sits (This Year, while a past year's list shows). */
+/* White wherever it sits, like This Year while a past year's list shows. */
 .btn-outline--white {
   background-color: var(--white);
 }

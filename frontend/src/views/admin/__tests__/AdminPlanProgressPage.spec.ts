@@ -197,7 +197,7 @@ describe('admin plan progress', () => {
     expect(names(page)).toEqual(['BTF2', 'BTF10', 'BTF11'])
   })
 
-  it.each(['tasks', 'groups'] as const)('shows an explicit empty state for no %s', async (key) => {
+  it.each(['tasks', 'groups'] as const)('says there are no %s yet, in the card and table as they always are', async (key) => {
     const data = fixture()
     data[key] = []
     fetchProgress.mockResolvedValue(data)
@@ -205,8 +205,17 @@ describe('admin plan progress', () => {
     expect(page.text()).toContain(
       key === 'tasks' ? 'No plan tasks yet.' : 'No groups in the 2026 cohort yet.',
     )
-    expect(page.find('table').exists()).toBe(false)
-    expect(page.find('[aria-label="Cohort health"]').exists()).toBe(false)
+    expect(page.find('[aria-label="Cohort health"]').exists()).toBe(true)
+    expect(page.find('table').exists()).toBe(true)
+    if (key === 'groups') {
+      expect(page.get('tbody').text()).toContain('No groups yet.')
+      // Nobody is behind: the bar isn't red.
+      expect(page.get('.plan-progress__split-behind').attributes('style')).toContain('width: 0%')
+    } else {
+      expect(page.get('tbody').text()).toContain('No plan tasks yet')
+      await buttonByText(page, 'By task').trigger('click')
+      expect(page.get('tbody').text()).toContain('No plan tasks yet.')
+    }
   })
 
   it('shows loading, then the result', async () => {

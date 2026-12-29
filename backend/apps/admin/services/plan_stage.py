@@ -10,6 +10,8 @@ from django.utils import timezone
 from apps.audit.services import log_audit_event
 from apps.plans.models import PlanStage, PlanTask
 
+from .past_years import archived_in
+
 NAME_MAX_LENGTH = PlanStage._meta.get_field("name").max_length
 # The biggest value the field's Postgres integer column can hold; a larger one
 # would pass validation and then raise a DataError on insert.
@@ -69,18 +71,18 @@ def _unknown_fields(payload, allowed) -> dict | None:
     return None
 
 
-def list_plan_stages() -> dict:
-    """All active stages in plan order, including empty ones.
+def list_plan_stages(*, year: int | None = None) -> dict:
+    """All active stages in plan order, including empty ones; with ``year``,
+    those of that earlier challenge year's plan.
 
     Each stage carries ``task_count``: its live task total across the whole
     plan, not just the page the task table is showing, so a populated stage
     never reads as empty.
     """
-    stages = list(PlanStage.objects.active())
+    stages = list(PlanStage.objects.active() if year is None else archived_in(PlanStage, year))
+    tasks = PlanTask.objects.active() if year is None else archived_in(PlanTask, year)
     counts = dict(
-        PlanTask.objects.filter(
-            stage__in=stages, deleted_at__isnull=True
-        )
+        tasks.filter(stage__in=stages)
         .values_list("stage_id")
         .annotate(total=models.Count("id"))
     )

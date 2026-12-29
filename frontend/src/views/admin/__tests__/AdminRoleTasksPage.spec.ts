@@ -256,6 +256,23 @@ describe('AdminRoleTasksPage', () => {
     expect(deleteCall[0]).toContain('/api/v1/admin/role-task/3/')
   })
 
+  it('searches by name or description, from the first page', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = fetchMockFor([buildRoleTask()])
+      vi.stubGlobal('fetch', fetchMock)
+      wrapper = mountPage()
+      await flushPromises()
+      await wrapper.get('input[type="search"]').setValue('onboarding')
+      await vi.advanceTimersByTimeAsync(400)
+      await flushPromises()
+      const url = new URL(String(fetchMock.mock.calls.map(([called]) => called).filter((called) => String(called).includes('/role-task/')).at(-1)))
+      expect([url.searchParams.get('search'), url.searchParams.get('page')]).toEqual(['onboarding', '1'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows an empty state when there are no role tasks', async () => {
     const fetchMock = fetchMockFor([])
     vi.stubGlobal('fetch', fetchMock)

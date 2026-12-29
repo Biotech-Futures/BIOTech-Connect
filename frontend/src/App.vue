@@ -1366,21 +1366,28 @@ select {
   border: 2px solid var(--white);
 }
 
+/* Up to 1680px, centred, with the page's grey either side on a wider screen.
+   It reaches the browser's edges all the same, the space each side
+   (--page-gutter) being padding, so the content's scrollbar is at the very
+   right. */
 .main-layout {
+  --page-gutter: max(0px, calc((100vw - 1680px) / 2));
+
   display: flex;
   flex: 1;
-  max-width: 1680px;
-  margin: 0 auto;
+  max-width: none;
+  margin: 0;
   width: 100%;
   height: calc(100vh - 64px);
+  padding-left: var(--page-gutter);
   overflow: hidden;
-  background-color: var(--white);
+  background: linear-gradient(var(--white), var(--white)) center / calc(100% - 2 * var(--page-gutter)) 100% no-repeat;
 }
 
 /* Marking pages spread edge to edge — the preview/rubric splits want every
    pixel a wide monitor offers. */
 .main-layout.main-layout--full {
-  max-width: none;
+  --page-gutter: 0px;
 }
 
 .sidebar {
@@ -1388,6 +1395,8 @@ select {
 
   position: sticky;
   top: 64px;
+  /* Its collapse tab hangs over the edge of the content. */
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-self: flex-start;
@@ -1785,11 +1794,14 @@ select {
 }
 
 .main-content {
+  /* So nothing placed in it (text for screen readers) adds a scrollbar to the
+     whole page as well. */
+  position: relative;
   flex: 1;
   min-width: 0;
   height: 100%;
   overflow-y: auto;
-  padding: 1rem;
+  padding: 1rem calc(1rem + var(--page-gutter)) 1rem 1rem;
 }
 
 :global(html[data-theme='dark'] .main-content) {
@@ -1816,7 +1828,7 @@ select {
 }
 
 .main-content--events {
-  padding: 0;
+  padding: 0 var(--page-gutter) 0 0;
   background-color: var(--bg-light);
 }
 
@@ -2039,12 +2051,9 @@ select {
     flex-direction: column;
     flex: 1;
     width: 100%;
-    max-width: 1680px;
-    margin: 0 auto;
     height: calc(100vh - 64px);
     min-height: 0;
     overflow: hidden;
-    background-color: var(--white);
   }
 
   .sidebar {

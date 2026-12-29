@@ -825,6 +825,8 @@ export const fetchAdminPlanProgress = () =>
   adminGet<AdminEnvelope<AdminPlanProgress>>('/plan-task/progress/').then((env) => env.data)
 
 export interface AdminPlanTaskListData {
+  /** The earlier challenge years with a plan, newest first. */
+  past_years?: number[]
   items: AdminPlanTask[]
   total: number
   page: number
@@ -839,6 +841,8 @@ export interface AdminPlanTaskListParams {
   sortOrder?: AdminPlanSortOrder
   /** Restrict to one stage; omitted means every stage. */
   stage_id?: number
+  /** An earlier challenge year's plan, archived by Start new year. */
+  year?: number
 }
 
 /** Writable stage fields; `name` required on create. */
@@ -862,8 +866,9 @@ export interface AdminPlanTaskPayload {
 }
 
 /** Every active stage in position order, including empty ones. */
-export const fetchAdminPlanStages = () =>
-  adminGet<AdminEnvelope<{ items: AdminPlanStage[] }>>('/plan-stage/').then(
+/** The plan's stages; with ``year``, an earlier challenge year's. */
+export const fetchAdminPlanStages = (year?: number) =>
+  adminGet<AdminEnvelope<{ items: AdminPlanStage[] }>>(`/plan-stage/${buildAdminQuery({ year })}`).then(
     (env) => env.data.items
   )
 
@@ -1865,6 +1870,7 @@ export type AdminRoleTaskSortBy = 'name' | 'role' | 'due' | 'createdAt'
 export interface AdminRoleTaskListParams {
   page?: number
   limit?: number
+  search?: string
   sortBy?: AdminRoleTaskSortBy
   sortOrder?: 'asc' | 'desc'
   /** An earlier challenge year's, archived by Start new year. */

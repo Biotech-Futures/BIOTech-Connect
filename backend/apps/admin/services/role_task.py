@@ -1,7 +1,7 @@
 from typing import TypedDict, Optional, List, Dict, Any, Tuple
 
 from django.db import transaction
-from django.db.models import Count, F
+from django.db.models import Count, F, Q
 
 from apps.common.rbac import is_admin, users_with_role
 from apps.common.role_names import ROLE_ADMIN, try_get_role_by_name
@@ -129,11 +129,12 @@ def list_admin_role_tasks(
     limit: int = 10,
     sort_by: str = "createdAt",
     sort_order: str = "desc",
+    search: Optional[str] = None,
     year: Optional[int] = None,
 ) -> RoleTaskResponseDict:
     """List role-task definitions visible to the requesting admin, or with
     ``year`` those archived from an earlier challenge year, and the earlier
-    years to look back at."""
+    years to look back at. ``search`` is matched against the name and description."""
     if not is_admin(requesting_user):
         return {"msg": "Not permitted", "data": None}
 
@@ -154,6 +155,8 @@ def list_admin_role_tasks(
         order_by = [f"-{field}" if field != "id" else field for field in order_by]
 
     qs = _admin_visible_role_tasks(year).order_by(*order_by)
+    if search:
+        qs = qs.filter(Q(name__icontains=search) | Q(description__icontains=search))
 
     offset = (page - 1) * limit
     total = qs.count()
