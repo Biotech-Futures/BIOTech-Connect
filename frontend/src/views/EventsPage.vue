@@ -8,19 +8,31 @@
     </header>
 
     <div class="event-tabs-bar">
-      <div class="tab-bar" role="tablist" aria-label="Event view">
-        <button
-          v-for="tab in viewTabs"
-          :key="tab.value"
-          type="button"
-          role="tab"
-          :aria-selected="viewMode === tab.value"
-          class="tab-pill"
-          :class="{ active: viewMode === tab.value }"
-          @click="setViewMode(tab.value)"
-        >
-          {{ tab.label }}
-        </button>
+      <div class="event-tabs-bar__views">
+        <div class="tab-bar" role="tablist" aria-label="Event view">
+          <button
+            v-for="tab in viewTabs"
+            :key="tab.value"
+            type="button"
+            role="tab"
+            :aria-selected="viewMode === tab.value"
+            class="tab-pill"
+            :class="{ active: viewMode === tab.value }"
+            @click="setViewMode(tab.value)"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+        <!-- An admin's: Past, for this challenge year or an earlier one. -->
+        <AppSelect
+          v-if="isAdmin && viewMode === 'past' && yearOptions.length"
+          v-model="pastYear"
+          class="event-year app-input"
+          :options="yearOptions"
+          aria-label="Challenge year"
+          data-test="event-year"
+          @change="loadEvents()"
+        />
       </div>
 
       <div v-if="isAdmin" class="event-tabs-bar__actions">
@@ -197,7 +209,7 @@
       >
         <!-- Selection checkbox for bulk operations -->
         <div
-          v-if="isAdmin"
+          v-if="isAdmin && !isArchived(ev)"
           class="event-card-select"
           @click.stop
         >
@@ -245,7 +257,7 @@
               </span>
 
               <!-- Admin More Menu Dropdown -->
-              <div v-if="isAdmin" class="event-card-menu" @click.stop>
+              <div v-if="isAdmin && !isArchived(ev)" class="event-card-menu" @click.stop>
                 <button
                   type="button"
                   class="event-card-more-btn"
@@ -662,7 +674,7 @@
           </button>
 
           <button
-            v-if="selected"
+            v-if="selected && !isArchived(selected)"
             class="btn btn-outline"
             type="button"
             @click="downloadIcal(selected)"
@@ -743,6 +755,7 @@ import {
   type EventRsvpStatus,
   downloadEventIcal,
   fetchEventById,
+  fetchEventYears,
   fetchEvents,
   fetchEventsByUrl,
   fetchMyEventRsvps,
@@ -811,6 +824,28 @@ const loadMoreSentinel = ref<HTMLElement | null>(null)
 let loadMoreObserver: IntersectionObserver | null = null
 const viewMode = ref<ViewMode>('upcoming')
 const rsvpsByEvent = ref<Record<number, EventRsvpStatus>>({})
+// The year an admin's Past shows: this challenge year, until they pick another.
+const eventYears = ref<number[]>([])
+const currentYear = ref<number | null>(null)
+const pastYear = ref<AppSelectOption['value'] | null>(null)
+const yearOptions = computed<AppSelectOption[]>(() =>
+  eventYears.value.map((year) => ({ value: year, label: String(year) }))
+)
+watch(
+  isAdmin,
+  async (admin) => {
+    if (!admin) return
+    try {
+      const { current, years } = await fetchEventYears()
+      eventYears.value = years
+      currentYear.value = current
+      pastYear.value = current
+    } catch (err) {
+      console.warn('Failed to load the event years:', err)
+    }
+  },
+  { immediate: true }
+)
 
 const filters = ref({
   search: '',
@@ -896,6 +931,7 @@ const requestParams = (): EventListParams => {
 
   if (viewMode.value === 'past') {
     params.when = 'past'
+    if (isAdmin.value && pastYear.value !== currentYear.value) params.year = Number(pastYear.value)
   } else if (viewMode.value === 'mine') {
     params.when = 'all'
     // Default to events the user has actually responded to. "pending"
@@ -1177,6 +1213,7 @@ const resetFilters = () => {
     rsvpStatus: ''
   }
   viewMode.value = 'upcoming'
+  pastYear.value = currentYear.value
   statusVisible.value = false
 
   if (hadFilters) {
@@ -1312,7 +1349,11 @@ const capacityDetail = (ev?: BackendEvent | null) => {
   return base
 }
 
+// An earlier year's, put away by Start new year: to look at only.
+const isArchived = (ev?: BackendEvent | null) => Boolean(ev?.deleted_at)
+
 const isRsvpClosed = (ev?: BackendEvent | null) => {
+  if (isArchived(ev)) return true
   if (!ev?.ends_datetime) return false
   return new Date(ev.ends_datetime).getTime() < Date.now()
 }
@@ -1578,6 +1619,17 @@ const onFormEditorDelete = () => {
   flex-wrap: wrap;
   gap: 0.75rem;
   margin-bottom: 1.25rem;
+}
+
+.event-tabs-bar__views {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.event-year {
+  width: 7rem;
 }
 
 .event-tabs-bar__actions {
