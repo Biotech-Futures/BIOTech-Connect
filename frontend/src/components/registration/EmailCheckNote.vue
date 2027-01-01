@@ -1,10 +1,7 @@
 <template>
-  <!-- Under an email box (or a student's School), once it's left
-       (registration/emailFieldCheck): its check under way, or a warning to
-       correct it. Nothing to tick here: Submit asks, just above its button. A
-       hard problem is the box's own error instead. -->
-  <p v-if="state?.status === 'checking'" class="email-check-note email-check-note--checking" role="status">
-    Checking this {{ subject }}…
+  <!-- Show school progress and field warnings. Hard errors appear on the field. -->
+  <p v-if="subject === 'school' && state?.status === 'checking'" class="email-check-note email-check-note--checking" role="status">
+    Checking this school…
   </p>
   <p v-else-if="state?.status === 'soft'" class="email-check-note email-check-note--warning" role="status">
     {{ state.message }}
