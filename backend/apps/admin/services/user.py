@@ -34,6 +34,7 @@ from apps.groups.models import (
     Countries, CountryStates, GroupAutoNameUnavailable, Groups, GroupMembership,
     group_name_sort_key,
 )
+from apps.groups.models.country_states import normalize_state_name
 from apps.groups.services import sync_supervisor_memberships, sync_supervisor_memberships_for_student
 from apps.audit.models import AuditLog
 from apps.audit.services import log_audit_event
@@ -1425,6 +1426,7 @@ def add_users_by_role(
                 defaults={"country_name": country_name},
             )
             if state_name and state_name.casefold() != country_name.casefold():
+                state_name = normalize_state_name(country_obj.country_name, state_name)
                 state_obj, _ = CountryStates.objects.get_or_create(
                     country=country_obj, state_name__iexact=state_name,
                     defaults={"state_name": state_name},
@@ -2061,8 +2063,8 @@ def update_user(
             user.state_id = state_obj.id
             user.country_id = state_obj.country_id  # keep the pair coherent
 
-    # A state typed in, for a country with no list to pick from (outside
-    # Australia): found or added as registering does. Blank clears it.
+    # For a country without a list, use the typed region as registration does.
+    # Blank clears it.
     if "stateName" in input_data:
         region = input_data["stateName"]
         if region is not None and not isinstance(region, str):
@@ -2073,6 +2075,7 @@ def update_user(
         elif not user.country_id:
             return {"msg": "Choose a country before a state", "data": None}
         else:
+            region = normalize_state_name(user.country.country_name, region)
             state_obj, _ = CountryStates.objects.get_or_create(
                 country_id=user.country_id, state_name__iexact=region, defaults={"state_name": region},
             )

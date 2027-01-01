@@ -123,6 +123,7 @@ import {
   releaseRegistrationPassword,
   setRegistrationPassword,
 } from '@/registration/registrationPassword'
+import { SUPERVISOR_REGISTRATION_PATH } from '@/router/supervisorRegistrationRoute'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorFromUnknown, logApiError } from '@/utils/apiError'
 import { landingPath } from '@/utils/landing'
@@ -278,9 +279,8 @@ async function checkLink() {
   }
 }
 
-// Straight after registering, or from the registration email's link: set by
-// its token, then signed in to their profile (a mentor waits for their account
-// to be activated).
+// Use the registration token to set the password. Once signed in, supervisors
+// can register students straight away. Mentors wait for account activation.
 async function submitRegistrationPassword() {
   try {
     const signedIn = await setRegistrationPassword(
@@ -294,7 +294,7 @@ async function submitRegistrationPassword() {
       return
     }
     await auth.fetchUserData()
-    await router.replace('/profile')
+    await router.replace(auth.isSupervisor ? SUPERVISOR_REGISTRATION_PATH : '/profile')
   } catch (error) {
     const apiError = apiErrorFromUnknown(error, 'Could not set your password. Please try again.')
     logApiError('set-registration-password', apiError)

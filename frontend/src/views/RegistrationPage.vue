@@ -556,7 +556,7 @@
                   <!-- Its members: Member 1 (the student), then the others. -->
                   <div class="section-divider">
                     <h3>Group members</h3>
-                    <p>There may be up to 5 students per group.</p>
+                    <p>Include at least one teammate. Groups can have 2 to 5 students.</p>
                   </div>
                   <div class="student-entry student-entry--first creator-summary">
                     <div class="student-entry__heading">
@@ -583,8 +583,9 @@
                     class="student-entry"
                   >
                     <div class="student-entry__heading">
-                      <h3>Member {{ index + 2 }}</h3>
+                      <h3>Member {{ index + 2 }}{{ index === 0 ? ' (Required)' : '' }}</h3>
                       <button
+                        v-if="index > 0"
                         type="button"
                         class="btn btn-outline-danger btn-sm"
                         @click="removeStudentTeammate(index)"
@@ -596,6 +597,7 @@
                       v-model:student="forms.studentTeam.teammates[index]"
                       :prefix="`studentTeam.teammates.${index}`"
                       section="teammate"
+                      :required-teammate="index === 0"
                       :show-interests="false"
                       :errors="errors"
                       :school-suggestions="teamSchoolsBesides(index)"
@@ -982,8 +984,6 @@
                   :error="errors['mentor.country']"
                   required
                 />
-                <!-- In Australia, its State (required, a dropdown of its states
-                     and territories); elsewhere typed in (optional). -->
                 <RegistrationTextField
                   id="mentor-state"
                   v-model="forms.mentor.state"
@@ -1287,20 +1287,22 @@
 
               <div v-else-if="currentStep === 1" class="field-grid">
                 <RegistrationTextField
-                  id="supervisor-school"
-                  v-model="forms.supervisor.school"
-                  label="School"
-                  autocomplete="organization"
-                  :error="errors['supervisor.school']"
-                  required
-                />
-                <RegistrationTextField
                   id="supervisor-relationship"
                   v-model="forms.supervisor.relationship"
                   label="Teacher or parent"
                   :options="SUPERVISOR_RELATIONSHIP_OPTIONS"
                   :error="errors['supervisor.relationship']"
                   required
+                />
+                <RegistrationTextField
+                  id="supervisor-school"
+                  v-model="forms.supervisor.school"
+                  :class="{ 'supervisor-school--hidden': forms.supervisor.relationship !== 'teacher' }"
+                  label="School"
+                  autocomplete="organization"
+                  :error="errors['supervisor.school']"
+                  :disabled="forms.supervisor.relationship !== 'teacher'"
+                  :required="forms.supervisor.relationship === 'teacher'"
                 />
                 <RegistrationTextField
                   id="supervisor-country"
@@ -1311,8 +1313,6 @@
                   :error="errors['supervisor.country']"
                   required
                 />
-                <!-- In Australia, its State (required, a dropdown of its states
-                     and territories); elsewhere typed in (optional). -->
                 <RegistrationTextField
                   id="supervisor-state"
                   v-model="forms.supervisor.state"
@@ -1867,7 +1867,7 @@ const journeyOptions: JourneyOption[] = [
     value: 'supervisor',
     role: 'Supervisor',
     title: 'Register as a supervisor',
-    description: 'Share your contact details and school, and review information. Supervisors can be teachers or parents.',
+    description: 'Supervisors can be teachers or parents. Share your contact details and tell us how you supervise students.',
     steps: [
       {
         label: 'Contact',
@@ -1875,9 +1875,9 @@ const journeyOptions: JourneyOption[] = [
         description: 'Tell BIOTech how to identify and contact you.',
       },
       {
-        label: 'School & profile',
-        title: 'Your school and profile',
-        description: 'The school your students attend, and a little about you.',
+        label: 'Profile',
+        title: 'Your supervisor profile',
+        description: 'Tell us whether you supervise students as a teacher or a parent.',
       },
       {
         label: 'Review',
@@ -2060,11 +2060,13 @@ if (draft) {
   const blank = createRegistrationForms()
   forms.studentIndividual = { ...blank.studentIndividual, ...draft.forms.studentIndividual }
   forms.studentTeam = { ...blank.studentTeam, ...draft.forms.studentTeam }
+  if (!forms.studentTeam.teammates.length) {
+    addStudentTeammate()
+  }
   forms.mentor = { ...blank.mentor, ...draft.forms.mentor, signature: '' }
   forms.supervisor = { ...blank.supervisor, ...draft.forms.supervisor }
 }
-// The countries, and in Australia its states, from the database, for the
-// mentor's dropdowns.
+// Countries and their states from the database for the mentor's dropdowns.
 const mentorCountryOptions = useCountryOptions()
 // Offered as a mentor types their university (Management > Known Universities).
 const universityNames = useUniversityNames()
@@ -2997,13 +2999,15 @@ const journeyReviewSections = computed<ReviewSection[]>(() => {
           ],
         },
         {
-          title: 'School',
+          title: 'Profile',
           items: [
-            { label: 'School', value: forms.supervisor.school },
             {
               label: 'Teacher or parent',
               value: supervisorRelationshipLabel(forms.supervisor.relationship),
             },
+            ...(forms.supervisor.relationship === 'teacher'
+              ? [{ label: 'School', value: forms.supervisor.school }]
+              : []),
             { label: 'Country', value: forms.supervisor.country },
             { label: stateLabel(), value: forms.supervisor.state },
           ],
@@ -3162,14 +3166,12 @@ const validateCurrentStep = () => {
       validateSupervisor(forms.studentTeam.supervisor, 'studentTeam.supervisor')
       if (!forms.studentTeam.creator.interests.length)
         clientErrors['studentTeam.creator.interests'] = 'Choose at least one group interest.'
-      // Up to 5 with them: teammates may also join later by the code.
       if (forms.studentTeam.teammates.length > 4) {
         clientErrors['studentTeam.size'] = 'A group can have up to 5 students, including you.'
       }
-      // Every member's school, year and location, as Member 1's. A member
-      // left empty isn't asked for (nor registered).
+      // Member 2 is required. Additional empty rows are skipped.
       forms.studentTeam.teammates.forEach((student, index) => {
-        if (isBlankStudent(student)) return
+        if (index > 0 && isBlankStudent(student)) return
         validateStudentIdentity(student, `studentTeam.teammates.${index}`)
         validateStudentProfile(student, `studentTeam.teammates.${index}`)
         validateGuardian(student, `studentTeam.teammates.${index}`)
@@ -3211,8 +3213,9 @@ const validateCurrentStep = () => {
       validateEmail('supervisor.email', forms.supervisor.email, 'Email')
     }
     if (step === 1) {
-      requireValue('supervisor.school', forms.supervisor.school, 'Enter your school.')
       requireValue('supervisor.relationship', forms.supervisor.relationship, 'Choose teacher or parent.')
+      if (forms.supervisor.relationship === 'teacher')
+        requireValue('supervisor.school', forms.supervisor.school, 'Enter your school.')
       requireValue('supervisor.country', forms.supervisor.country, 'Enter your country.')
       if (isAustralia(forms.supervisor.country))
         requireValue('supervisor.state', forms.supervisor.state, 'Enter your state.')
@@ -3512,7 +3515,7 @@ const continueJoining = () => {
 }
 
 // A member added starts in Member 1's country, the likeliest; it can be changed.
-const addStudentTeammate = () => {
+function addStudentTeammate() {
   if (forms.studentTeam.teammates.length < 4) {
     const teammate = createPendingPeer()
     teammate.country = forms.studentTeam.creator.country
@@ -3534,7 +3537,7 @@ watch(
 )
 
 const removeStudentTeammate = (index: number) => {
-  if (forms.studentTeam.teammates.length > 0) {
+  if (index > 0 && index < forms.studentTeam.teammates.length) {
     forms.studentTeam.teammates.splice(index, 1)
     reindexStudentErrors('studentTeam.teammates', index)
   }
@@ -4745,6 +4748,10 @@ form,
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
+}
+
+.supervisor-school--hidden {
+  visibility: hidden;
 }
 
 .step-stack {

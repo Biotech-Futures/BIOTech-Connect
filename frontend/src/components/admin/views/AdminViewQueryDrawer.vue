@@ -85,7 +85,7 @@
       <!-- SECTION 3: ADVANCED CONDITIONS -->
       <div class="view-drawer-form__section">Advanced Conditions</div>
 
-      <AdminViewConditionsBuilder v-model="form.advancedConditions" />
+      <AdminViewConditionsBuilder ref="conditionsBuilder" v-model="form.advancedConditions" />
 
       <!-- SECTION 4: VISIBLE FIELDS / COLUMNS TO SHOW -->
       <div class="view-drawer-form__section">Visible Fields / Columns to Show</div>
@@ -106,7 +106,7 @@
         <button
           type="button"
           class="btn btn-primary"
-          :disabled="isSubmitting"
+          :disabled="isSubmitting || conditionsBuilder?.hasStateError"
           @click="handleSubmit"
         >
           <span v-if="isSubmitting">Saving...</span>
@@ -177,6 +177,7 @@ const emit = defineEmits<{
 const isEditing = computed(() => !!props.view?.id)
 const isSubmitting = ref(false)
 const errorMessage = ref('')
+const conditionsBuilder = ref<InstanceType<typeof AdminViewConditionsBuilder> | null>(null)
 
 const form = reactive<{
   name: string
@@ -250,6 +251,7 @@ const toggleRole = (role: string) => {
 
 const handleSubmit = async () => {
   errorMessage.value = ''
+  if (conditionsBuilder.value?.hasStateError) return
 
   if (!form.name.trim()) {
     errorMessage.value = 'View Name is required.'
@@ -269,7 +271,7 @@ const handleSubmit = async () => {
       targetRoles: form.targetRoles,
       accountStatus: form.accountStatus,
       engagementStatus: form.engagementStatus,
-      advancedConditions: form.advancedConditions,
+      advancedConditions: conditionsBuilder.value?.conditionsForSave ?? form.advancedConditions,
       visibleColumns: form.visibleColumns,
     }
 

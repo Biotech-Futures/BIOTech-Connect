@@ -25,6 +25,7 @@ interface CheckRequest {
   fields: Array<{ field: string; email?: string; school?: string }>
 }
 let checks: CheckRequest[] = []
+let pendingFieldResponse: Promise<void> | undefined
 // What Submit answers.
 const STOP = { error: 'Stop here.', code: 'invalid', request_id: 'x' }
 let refusal: unknown = STOP
@@ -35,6 +36,7 @@ beforeEach(() => {
   resetCsrfToken()
   answers = {}
   checks = []
+  pendingFieldResponse = undefined
   vi.stubGlobal('scrollTo', vi.fn())
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = String(url)
@@ -42,6 +44,7 @@ beforeEach(() => {
     if (path.includes('/registration/email-check/field/')) {
       const body = JSON.parse(String(init?.body)) as CheckRequest
       checks.push(body)
+      await pendingFieldResponse
       const field = body.fields[0]!
       return json({ results: { [field.field]: answers[field.email || field.school || ''] ?? { ok: true } } })
     }
@@ -96,12 +99,14 @@ describe('a student registering on their own', () => {
     return wrapper
   }
 
-  it('shows a hard problem as the box leaves, and stays on the step until it is corrected', async () => {
+  it('checks an email silently, then shows a hard problem and blocks the step', async () => {
     answers['taken@example.test'] = {
       ok: false, severity: 'hard', code: 'email_taken', message: 'An account with this email already exists.',
     }
     const wrapper = await start()
 
+    let finishCheck!: () => void
+    pendingFieldResponse = new Promise<void>((resolve) => { finishCheck = resolve })
     await leave(wrapper, '#studentIndividual-student-email', 'taken@example.test')
     expect(checks[0]).toMatchObject({
       journey: 'student_individual',
@@ -110,6 +115,9 @@ describe('a student registering on their own', () => {
         firstName: 'Jo', lastName: 'Lee',
       }],
     })
+    expect(wrapper.find('.email-check-note--checking').exists()).toBe(false)
+    finishCheck()
+    await flushPromises()
     const field = () => wrapper.get('#studentIndividual-student-email').element.closest('.registration-field')!
     expect(field().textContent).toContain('An account with this email already exists.')
 

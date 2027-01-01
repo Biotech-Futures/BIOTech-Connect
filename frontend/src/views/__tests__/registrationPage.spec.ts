@@ -112,7 +112,7 @@ describe('canonical registration intake', () => {
     }
   })
 
-  it('keeps student-created groups at up to five members, starting with just Member 1', async () => {
+  it('keeps student-created groups between two and five member slots', async () => {
     const wrapper = mountPage()
     try {
       await clickButton(wrapper, 'Student')
@@ -125,9 +125,8 @@ describe('canonical registration intake', () => {
       expect(wrapper.findAll('.student-entry')).toHaveLength(5)
       const add = wrapper.findAll('button').find((button) => button.text() === 'Add member')!
       expect(add.attributes('disabled')).toBeDefined()
-      // Teammates may join later by the code: every one can be removed.
-      for (let index = 0; index < 4; index += 1) await clickButton(wrapper, 'Remove')
-      expect(wrapper.findAll('.student-entry')).toHaveLength(1)
+      for (let index = 0; index < 3; index += 1) await clickButton(wrapper, 'Remove')
+      expect(wrapper.findAll('.student-entry')).toHaveLength(2)
       expect(
         wrapper.findAll('.student-entry__heading button').map((button) => button.text()),
       ).not.toContain('Remove')
@@ -380,7 +379,7 @@ describe('canonical registration intake', () => {
     await clickButton(wrapper, 'Supervisor')
     expect(wrapper.get('.page-title').text()).toBe('Register as a supervisor')
     expect(wrapper.get('.page-subtitle').text()).toBe(
-      'Share your contact details and school, and review information. Supervisors can be teachers or parents.',
+      'Supervisors can be teachers or parents. Share your contact details and tell us how you supervise students.',
     )
   })
 
@@ -568,7 +567,8 @@ describe('canonical registration intake', () => {
     // Their own interests are still asked for, after their guardian's contact.
     expect(wrapper.findAll('.interest-selector')).toHaveLength(1)
     const html = wrapper.html()
-    expect(html.indexOf('Add guardian contact (optional)')).toBeLessThan(html.indexOf('interest-selector'))
+    expect(html.indexOf('guardian contact details? (Optional)')).toBeGreaterThan(-1)
+    expect(html.indexOf('guardian contact details? (Optional)')).toBeLessThan(html.indexOf('interest-selector'))
     await wrapper.get('input[name="supervisorIndividual-student-interests"][value="Water & Energy Tech"]').setValue(true)
     const { forms } = wrapper.vm as unknown as { forms: { supervisorIndividual: { student: { interests: string[] } } } }
     expect(forms.supervisorIndividual.student.interests).toEqual(['Water & Energy Tech'])
@@ -590,7 +590,7 @@ describe('canonical registration intake', () => {
       await wrapper.vm.$nextTick()
       const html = wrapper.html()
       expect(html.indexOf(`${prefix}-state`)).toBeLessThan(html.indexOf(`${prefix}-pronouns`))
-      expect(html.indexOf(`${prefix}-pronouns`)).toBeLessThan(html.lastIndexOf('Add guardian contact'))
+      expect(html.indexOf(`${prefix}-pronouns`)).toBeLessThan(html.indexOf(`id="${prefix}-guardian-question"`))
       expect(wrapper.get(`#${prefix}-pronouns-label`).text()).toBe('Pronouns (Optional)')
       // Left blank it's fine; half given it isn't.
       const field = `${prefix.replace(/-/g, '.')}.pronounsOther`
@@ -679,10 +679,16 @@ describe('canonical registration intake', () => {
     // Not their Areas of Interest: asked once, for the group.
     expect(wrapper.find('input[name="studentTeam-teammates-0-interests"]').exists()).toBe(false)
 
-    // Left empty, Member 2 isn't asked for (Member 1 may register alone).
+    expect(wrapper.get('#studentTeam-teammates-0-firstName').attributes('required')).toBeDefined()
+    expect(wrapper.find('.student-entry button.btn-outline-danger').exists()).toBe(false)
+    expect(setup.validateCurrentStep()).toBe(false)
+    expect(setup.errors['studentTeam.teammates.0.firstName']).toBeTruthy()
+
+    await clickButton(wrapper, 'Add member')
+    expect(wrapper.get('#studentTeam-teammates-1-firstName').attributes('required')).toBeUndefined()
     setup.validateCurrentStep()
-    expect(Object.keys(setup.errors).filter((key) => key.includes('teammates'))).toEqual([])
-    // Any of it given, all of it is.
+    expect(Object.keys(setup.errors).some((key) => key.includes('teammates.1'))).toBe(false)
+
     await wrapper.get('#studentTeam-teammates-0-firstName').setValue('Jamie')
     setup.validateCurrentStep()
     expect(setup.errors['studentTeam.teammates.0.lastName']).toBeTruthy()
@@ -1090,12 +1096,17 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).toContain('Register students using a spreadsheet')
   })
 
-  it("offers the database's countries, and Australia's states, as dropdowns", async () => {
-    const countries = ['Australia', 'New Zealand']
+  it('offers states for the selected country and falls back to text without regions', async () => {
+    const countries = ['Australia', 'New Zealand', 'Holy See']
     const states = ['ACT', 'NSW', 'NT', 'QLD', 'SA', 'TAS', 'VIC', 'WA']
-    const send = vi.fn<typeof fetch>(async (url) =>
-      new Response(JSON.stringify(String(url).includes('/states/') ? { states } : { countries })),
-    )
+    const send = vi.fn<typeof fetch>(async (url) => {
+      const path = new URL(String(url))
+      if (!path.pathname.endsWith('/states/')) return Response.json({ countries })
+      const selected = path.searchParams.get('country')
+      return Response.json({
+        states: selected === 'Australia' ? states : selected === 'New Zealand' ? ['Auckland', 'Otago'] : [],
+      })
+    })
     vi.stubGlobal('fetch', send)
     const wrapper = mountPage('supervisor')
     await clickButton(wrapper, 'Register one student')
@@ -1121,10 +1132,19 @@ describe('canonical registration intake', () => {
     expect(appSelectText(wrapper, '#supervisorIndividual-student-state')).toBe('VIC')
 
     await pickAppSelect(wrapper, '#supervisorIndividual-student-country', 'New Zealand')
+    await flushPromises()
+    expect(state().attributes('role')).toBe('combobox')
+    expect(appSelectText(wrapper, '#supervisorIndividual-student-state')).toBe('')
+    expect(wrapper.get('#supervisorIndividual-student-state-label').text()).toBe('State (Optional)')
+    expect(await appSelectLabels(wrapper, '#supervisorIndividual-student-state')).toEqual(['Auckland', 'Otago'])
+    await pickAppSelect(wrapper, '#supervisorIndividual-student-state', 'Otago')
+
+    await pickAppSelect(wrapper, '#supervisorIndividual-student-country', 'Holy See')
+    await flushPromises()
     // A text box to type in.
     expect(state().element.tagName).toBe('INPUT')
     expect(state().attributes('role')).toBeUndefined()
-    // Elsewhere still State, but optional; the Australian state isn't kept.
+    // A state from the previous country isn't kept.
     expect(wrapper.get('#supervisorIndividual-student-state-label').text()).toBe('State (Optional)')
     expect((state().element as HTMLInputElement).value).toBe('')
   })
@@ -1214,9 +1234,10 @@ describe('canonical registration intake', () => {
     expect(heading?.text()).toContain('These apply to every member of your group.')
     await wrapper.get('input[name="studentTeam-creator-interests"][value="Water & Energy Tech"]').setValue(true)
     expect(setup.forms.studentTeam.creator.interests).toEqual(['Water & Energy Tech'])
-    // Members left empty still aren't asked for.
+    // Member 2 is required; an extra blank member can be left empty.
     setup.validateCurrentStep()
-    expect(Object.keys(setup.errors).filter((key) => key.includes('teammates'))).toEqual([])
+    expect(setup.errors['studentTeam.teammates.0.firstName']).toBeTruthy()
+    expect(Object.keys(setup.errors).some((key) => key.startsWith('studentTeam.teammates.1.'))).toBe(false)
 
     // Joining by a code: the group's already.
     setup.forms.studentTeam.joinCode = '482913'
@@ -1232,7 +1253,12 @@ describe('canonical registration intake', () => {
     const setup = wrapper.vm as unknown as {
       currentStep: number
       maxReachedStep: number
-      forms: { studentTeam: { creator: ReturnType<typeof createStudent> } }
+      forms: {
+        studentTeam: {
+          creator: ReturnType<typeof createStudent>
+          teammates: ReturnType<typeof createStudent>[]
+        }
+      }
     }
     Object.assign(setup.forms.studentTeam.creator, {
       firstName: 'Jordan',
@@ -1246,7 +1272,7 @@ describe('canonical registration intake', () => {
     const html = wrapper.html()
     // Their guardian on Your profile, after their profile; their supervisor on Group.
     expect(wrapper.text()).not.toContain("Enter your supervisor's name and email. These details are required. Your supervisor can be a teacher or a parent.")
-    expect(wrapper.text()).not.toContain('Add guardian contact (optional)')
+    expect(wrapper.text()).not.toContain('guardian contact details? (Optional)')
     expect(
       wrapper.get('#studentTeam-creator-guardian-firstName').attributes('required'),
     ).toBeDefined()
@@ -1276,12 +1302,22 @@ describe('canonical registration intake', () => {
     expect(wrapper.text()).toContain('Jordan Rivera')
     expect(wrapper.text()).toContain('jordan@example.test')
     expect(wrapper.text()).toContain('Member 2')
-    expect(wrapper.text()).toContain('There may be up to 5 students per group.')
-    const optional = wrapper.get('.defer-control input')
-    expect((optional.element as HTMLInputElement).checked).toBe(false)
-    expect(wrapper.find('#studentTeam-teammates-0-guardian-firstName').exists()).toBe(false)
-    await optional.setValue(true)
-    expect(wrapper.find('#studentTeam-teammates-0-guardian-firstName').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Groups can have 2 to 5 students.')
+    expect(wrapper.text()).toContain('Do you know this team member’s guardian contact details? (Optional)')
+    expect(wrapper.get('.guardian-intro small').text().replace(/\s+/g, ' ')).toBe(
+      'If not provided now, the student will need to add these details before guardian permission can be requested.',
+    )
+    const guardianFirstName = wrapper.get('#studentTeam-teammates-0-guardian-firstName')
+    const guardianEmail = wrapper.get('#studentTeam-teammates-0-guardian-email')
+    const teammate = setup.forms.studentTeam.teammates[0]
+    expect(teammate.guardianDeferred).toBe(true)
+    expect(guardianEmail.attributes('required')).toBeUndefined()
+    await guardianFirstName.setValue('Jamie')
+    expect(teammate.guardianDeferred).toBe(false)
+    expect(guardianEmail.attributes('required')).toBeDefined()
+    await guardianFirstName.setValue('')
+    expect(teammate.guardianDeferred).toBe(true)
+    expect(guardianEmail.attributes('required')).toBeUndefined()
     // No one answers those for a teammate.
     for (const field of ['pronouns', 'profilePhoto'])
       expect(wrapper.find(`#studentTeam-teammates-0-${field}`).exists()).toBe(false)
@@ -1328,7 +1364,7 @@ describe('canonical registration intake', () => {
     wrapper.unmount()
   })
 
-  it("registers a supervisor as a mentor's registration goes: contact, school, review", async () => {
+  it('asks for a school only when a supervisor selects Teacher', async () => {
     const wrapper = mountPage()
     // No invitation to ask Support for any more.
     expect(wrapper.text()).not.toContain('for an invitation')
@@ -1336,7 +1372,7 @@ describe('canonical registration intake', () => {
     expect(wrapper.get('.journey-context .page-title').text()).toBe('Register as a supervisor')
     expect(wrapper.findAll('.step-navigation .tab-pill').map((step) => step.text())).toEqual([
       '1Contact',
-      '2School & profile',
+      '2Profile',
       '3Review',
     ])
 
@@ -1358,45 +1394,54 @@ describe('canonical registration intake', () => {
     Object.assign(setup.forms.supervisor, { firstName: 'Sam', lastName: 'Teacher', email: 'teacher@example.com' })
     expect(setup.validateCurrentStep()).toBe(true)
 
-    // Then their school with teacher or parent beside it and where it is (a
-    // state in Australia).
+    // Then their supervisor relationship and location.
     setup.currentStep = 1
     await wrapper.vm.$nextTick()
     expect(wrapper.find('#supervisor-email').exists()).toBe(false)
     const grid = wrapper.findAll('.field-grid .registration-field__label').map((label) => label.text())
-    expect(grid.slice(0, 2)).toEqual(['School *', 'Teacher or parent *'])
+    expect(grid[0]).toBe('Teacher or parent *')
+    const school = wrapper.get('#supervisor-school')
+    const schoolSlot = school.element.closest('.registration-field')
+    expect(schoolSlot?.classList.contains('supervisor-school--hidden')).toBe(true)
+    expect(school.attributes('disabled')).toBeDefined()
+    expect(schoolSlot?.nextElementSibling?.contains(wrapper.get('#supervisor-country').element)).toBe(true)
+    expect(schoolSlot?.nextElementSibling?.nextElementSibling?.contains(wrapper.get('#supervisor-state').element)).toBe(true)
     // Then their pronouns, which are needed, and a photo.
     expect(wrapper.get('.supervisor-extras').text()).toContain('Pronouns *')
     expect(wrapper.get('.supervisor-extras').text()).toContain('Profile photo (Optional)')
     setup.forms.supervisor.country = 'Australia'
     expect(setup.validateCurrentStep()).toBe(false)
     expect(setup.errors).toMatchObject({
-      'supervisor.school': 'Enter your school.',
       'supervisor.relationship': 'Choose teacher or parent.',
       'supervisor.state': 'Enter your state.',
       'supervisor.pronouns': 'Choose your pronouns.',
     })
-    Object.assign(setup.forms.supervisor, {
-      school: 'Example High',
-      relationship: 'parent',
-      state: 'NSW',
-    })
+    setup.forms.supervisor.state = 'NSW'
+    await pickAppSelect(wrapper, '#supervisor-relationship', 'Teacher')
+    expect(schoolSlot?.classList.contains('supervisor-school--hidden')).toBe(false)
+    expect(school.attributes('required')).toBeDefined()
+    expect(setup.validateCurrentStep()).toBe(false)
+    expect(setup.errors['supervisor.school']).toBe('Enter your school.')
+    await wrapper.get('#supervisor-school').setValue('Example High')
     expect(await appSelectLabels(wrapper, '#supervisor-pronouns')).toEqual([
       'She/her', 'He/him', 'They/them', 'I use a different term (please specify)', 'Prefer not to answer',
     ])
-    // Their own typed, once that's chosen.
     await pickAppSelect(wrapper, '#supervisor-pronouns', 'I use a different term (please specify)')
     expect(setup.validateCurrentStep()).toBe(false)
-    expect(setup.errors).toMatchObject({ 'supervisor.pronounsOther': 'Enter your pronouns.' })
+    expect(setup.errors['supervisor.pronounsOther']).toBe('Enter your pronouns.')
     setup.forms.supervisor.pronounsOther = 'xe/xem'
+    expect(setup.validateCurrentStep()).toBe(true)
+    await pickAppSelect(wrapper, '#supervisor-relationship', 'Parent')
+    expect(schoolSlot?.classList.contains('supervisor-school--hidden')).toBe(true)
+    expect(school.attributes('disabled')).toBeDefined()
     expect(setup.validateCurrentStep()).toBe(true)
 
     // Review, with the policies to agree to before Submit registration.
     setup.currentStep = 2
     await wrapper.vm.$nextTick()
-    expect(wrapper.findAll('.review-section h3').map((title) => title.text())).toEqual(['Supervisor', 'School'])
+    expect(wrapper.findAll('.review-section h3').map((title) => title.text())).toEqual(['Supervisor', 'Profile'])
     expect(wrapper.text()).toContain('Sam Teacher')
-    expect(wrapper.text()).toContain('Example High')
+    expect(wrapper.text()).not.toContain('Example High')
     expect(wrapper.text()).toContain('Teacher or parent')
     expect(wrapper.text()).toContain('Parent')
     // Not their pronouns.
@@ -1405,7 +1450,7 @@ describe('canonical registration intake', () => {
     expect(wrapper.get('.form-footer .primary-action').text()).toBe('Submit registration')
   })
 
-  it('sends a supervisor\'s registration as a mentor\'s, and says they can sign in', async () => {
+  it.each(['teacher', 'parent'])('submits a %s supervisor registration and says they can sign in', async (relationship) => {
     const submit = vi.fn<RegistrationGateway['submit']>(async () => ({
       ok: true,
       receipt: {
@@ -1435,7 +1480,7 @@ describe('canonical registration intake', () => {
         lastName: 'Teacher',
         email: 'teacher@example.com',
         school: 'Example High',
-        relationship: 'teacher',
+        relationship,
         country: 'New Zealand',
         pronouns: 'She/her',
       })
@@ -1451,8 +1496,8 @@ describe('canonical registration intake', () => {
             firstName: 'Sam',
             lastName: 'Teacher',
             email: 'teacher@example.com',
-            school: 'Example High',
-            relationship: 'teacher',
+            school: relationship === 'teacher' ? 'Example High' : '',
+            relationship,
             country: 'New Zealand',
             state: '',
             pronouns: 'She/her',

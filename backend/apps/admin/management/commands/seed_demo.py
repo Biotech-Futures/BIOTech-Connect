@@ -244,14 +244,14 @@ class Command(BaseCommand):
     def _geography(self):
         """Countries first: User.country is PROTECT and not optional in practice.
 
-        New South Wales is the only state created. The platform asks for one
+        NSW is the only state created. The platform asks for one
         on Australian accounts and nothing in the checklist reads it.
         """
         countries = {}
         for name in ("Australia", "Vietnam", "Brazil", "China"):
             countries[name], _ = Countries.objects.get_or_create(country_name=name)
         CountryStates.objects.get_or_create(
-            country=countries["Australia"], state_name="New South Wales",
+            country=countries["Australia"], state_name="NSW",
         )
         return countries
 

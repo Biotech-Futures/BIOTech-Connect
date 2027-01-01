@@ -16,11 +16,14 @@
             <button
               type="button"
               class="conditions-builder__logic-pill"
-              :class="{ 'conditions-builder__logic-pill--or': row.logic === 'OR' }"
+              :class="{ 'conditions-builder__logic-pill--or': conditionLogic(index) === 'OR' }"
+              :disabled="locksCountryLogic(index)"
               @click="toggleLogic(index)"
-              :title="`Click to switch to ${row.logic === 'OR' ? 'AND' : 'OR'}`"
+              :title="locksCountryLogic(index)
+                ? 'State conditions apply within the selected country'
+                : `Click to switch to ${row.logic === 'OR' ? 'AND' : 'OR'}`"
             >
-              {{ row.logic || 'AND' }}
+              {{ conditionLogic(index) }}
             </button>
           </div>
 
@@ -78,6 +81,9 @@
                   v-model="row.value"
                   class="form-input form-select app-input app-input--wide"
                   :options="stateOptions"
+                  :disabled="!selectedCountry"
+                  :aria-invalid="Boolean(stateErrors[index])"
+                  :aria-describedby="stateErrors[index] ? `cond-error-${index}` : undefined"
                 />
               </template>
 
@@ -111,6 +117,14 @@
               <i class="fas fa-trash-can" aria-hidden="true"></i>
             </button>
           </div>
+          <p
+            v-if="stateErrors[index]"
+            :id="`cond-error-${index}`"
+            class="conditions-builder__error"
+            role="alert"
+          >
+            {{ stateErrors[index] }}
+          </p>
         </div>
       </div>
 
@@ -174,6 +188,35 @@ const ROLE_OPTIONS: AppSelectOption[] = [
 
 const countries = ref<AdminUserCountry[]>([])
 const states = ref<AdminUserState[]>([])
+const statesLoaded = ref(false)
+
+// An equality with a value identifies a country for the State picker.
+const selectedCountries = computed(() => [
+  ...new Set(
+    props.modelValue
+      .filter((row) => row.field === 'country' && row.operator === 'equals')
+      .map((row) => row.value.trim().toLowerCase())
+      .filter(Boolean),
+  ),
+])
+const selectedCountry = computed(() =>
+  selectedCountries.value.length === 1 ? selectedCountries.value[0] : undefined,
+)
+const isCountryScope = (row: ViewCondition) =>
+  row.field === 'country' && row.operator === 'equals' &&
+  row.value.trim().toLowerCase() === selectedCountry.value
+const hasStateCondition = computed(() => props.modelValue.some((row) => row.field === 'state'))
+const locksCountryLogic = (index: number) =>
+  index > 0 && hasStateCondition.value &&
+  (isCountryScope(props.modelValue[index]) ||
+    (props.modelValue[index].field === 'state' && isCountryScope(props.modelValue[index - 1])))
+const conditionLogic = (index: number) =>
+  locksCountryLogic(index) ? 'AND' : props.modelValue[index].logic || 'AND'
+const conditionsForSave = computed<ViewCondition[]>(() =>
+  props.modelValue.map((row, index) =>
+    locksCountryLogic(index) ? { ...row, logic: 'AND' } : row,
+  ),
+)
 
 // "Select …" first, as a choice that leaves the value empty.
 const countryOptions = computed<AppSelectOption[]>(() => [
@@ -181,19 +224,42 @@ const countryOptions = computed<AppSelectOption[]>(() => [
   ...countries.value.map((c) => ({ value: c.countryName, label: c.countryName })),
 ])
 
-const stateOptions = computed<AppSelectOption[]>(() => [
-  { value: '', label: 'Select state...' },
-  ...states.value.map((s) => ({ value: s.stateName, label: s.stateName })),
-])
+const stateOptions = computed<AppSelectOption[]>(() => {
+  const country = selectedCountry.value
+  if (!country) return []
+  return [
+    { value: '', label: 'Select state...' },
+    ...states.value
+      .filter((state) => state.countryName?.toLowerCase() === country)
+      .map((state) => ({ value: state.stateName, label: state.stateName })),
+  ]
+})
+
+const stateErrors = computed(() =>
+  props.modelValue.map((row) => {
+    if (row.field !== 'state' || row.operator === 'is_empty' || row.operator === 'is_set') return ''
+    if (!selectedCountries.value.length) return 'Please create a condition selecting a country first'
+    if (!selectedCountry.value) return 'Please select a single country to choose a state'
+    if (statesLoaded.value && row.value && !stateOptions.value.some((option) => option.value === row.value)) {
+      return 'Please select a state belonging to the selected country'
+    }
+    return ''
+  }),
+)
+const hasStateError = computed(() => stateErrors.value.some(Boolean))
+defineExpose({ hasStateError, conditionsForSave })
 
 onMounted(async () => {
   try {
     const [cList, sList] = await Promise.all([
       fetchAdminCountries({ inUse: true }).catch(() => []),
-      fetchAdminStates().catch(() => []),
+      fetchAdminStates().catch(() => null),
     ])
     countries.value = cList
-    states.value = sList
+    if (sList) {
+      states.value = sList
+      statesLoaded.value = true
+    }
   } catch {
     // Non-blocking metadata failure
   }
@@ -219,6 +285,7 @@ const removeRow = (index: number) => {
 }
 
 const toggleLogic = (index: number) => {
+  if (locksCountryLogic(index)) return
   const current = [...props.modelValue]
   const row = current[index]
   if (row) {
@@ -303,8 +370,12 @@ const onFieldChange = (row: ViewCondition) => {
   transition: all 0.15s ease-in-out;
 }
 
-.conditions-builder__logic-pill:hover {
+.conditions-builder__logic-pill:enabled:hover {
   background-color: #d1ebd8;
+}
+
+.conditions-builder__logic-pill:disabled {
+  cursor: default;
 }
 
 .conditions-builder__logic-pill--or {
@@ -318,6 +389,12 @@ const onFieldChange = (row: ViewCondition) => {
   grid-template-columns: 1.4fr 1.1fr 2fr auto;
   gap: 0.5rem;
   align-items: center;
+}
+
+.conditions-builder__error {
+  color: var(--danger, #b91c1c);
+  font-size: 0.875rem;
+  margin: 0.35rem 0 0;
 }
 
 /* The shared box (app-input), filling its cell of the row. */

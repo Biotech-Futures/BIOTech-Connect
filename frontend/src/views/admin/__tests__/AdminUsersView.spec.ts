@@ -513,11 +513,13 @@ describe('AdminUsersView', () => {
     })
     await flushPromises()
 
+    expect(wrapper.get('#state-filter').attributes('disabled')).toBeDefined()
     await wrapper.find<HTMLInputElement>('.data-table-search-input').setValue('Ada')
     vi.advanceTimersByTime(350)
     await flushPromises()
     // Each filter's choice picked from its list.
     await pickAppSelect(wrapper, '#country-filter', 'Australia')
+    expect(wrapper.get('#state-filter').attributes('disabled')).toBeUndefined()
     await pickAppSelect(wrapper, '#state-filter', 'NSW')
     await pickAppSelect(wrapper, '#in-group-filter', 'In a group')
     await pickAppSelect(wrapper, '#status-filter', 'Active')
@@ -538,6 +540,11 @@ describe('AdminUsersView', () => {
     expect(params.get('state')).toBe('NSW')
     expect(params.get('inGroup')).toBe('yes')
     expect(params.get('active')).toBe('true')
+
+    await pickAppSelect(wrapper, '#country-filter', 'All countries')
+    await flushPromises()
+    expect(wrapper.get('#state-filter').attributes('disabled')).toBeDefined()
+    expect(new URL(String(listCall(fetchMock)?.[0])).searchParams.has('state')).toBe(false)
   })
 
   it('resets student sorting to page one and clears row selection', async () => {

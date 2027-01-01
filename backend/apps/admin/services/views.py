@@ -173,26 +173,46 @@ def build_view_queryset(
         )
 
     # 5. Advanced Conditions
-    conditions = criteria.get("advanced_conditions") or []
+    conditions = [
+        (
+            str(cond.get("field", "")).strip(),
+            str(cond.get("operator", "equals")).strip().lower(),
+            str(cond.get("value", "")).strip(),
+            str(cond.get("logic", "AND")).strip().upper(),
+        )
+        for cond in criteria.get("advanced_conditions") or []
+    ]
     if conditions:
         composite_condition: Optional[Q] = None
+        country_choices = {
+            val.lower() for field, operator, val, _ in conditions
+            if field.lower() == "country" and operator in ("equals", "iexact") and val
+        }
+        scope_country = len(country_choices) == 1 and any(
+            field.lower() == "state" and _build_single_condition_q(field, operator, val) is not None
+            for field, operator, val, _ in conditions
+        )
 
-        for cond in conditions:
-            field = str(cond.get("field", "")).strip()
-            operator = str(cond.get("operator", "equals")).strip().lower()
-            val = str(cond.get("value", "")).strip()
-            logic = str(cond.get("logic", "AND")).strip().upper()
-
+        previous_was_scope = False
+        for field, operator, val, logic in conditions:
             cond_q = _build_single_condition_q(field, operator, val)
             if cond_q is None:
+                continue
+            field_name = field.lower()
+            # The selected country scopes the whole expression when filtering
+            # by state. An OR elsewhere cannot admit users outside that country.
+            if scope_country and field_name == "country" and operator in ("equals", "iexact") and val:
+                filters &= cond_q
+                previous_was_scope = True
                 continue
 
             if composite_condition is None:
                 composite_condition = cond_q
-            elif logic == "OR":
+            elif logic == "OR" and not (field_name == "state" and previous_was_scope):
                 composite_condition = composite_condition | cond_q
             else:
                 composite_condition = composite_condition & cond_q
+            previous_was_scope = False
 
         if composite_condition is not None:
             filters &= composite_condition

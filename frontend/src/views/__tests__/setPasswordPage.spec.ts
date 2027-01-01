@@ -57,12 +57,15 @@ describe('straight after registering', () => {
     expect(router.replace).toHaveBeenCalledWith('/login')
   })
 
-  it('sets their password, signs them in and opens their profile', async () => {
+  it.each([
+    ['student', '/profile'],
+    ['supervisor', '/supervisor/registration'],
+  ])('sets a %s password, signs them in and opens %s', async (role, destination) => {
     holdRegistrationPassword('signed-token', false)
     const send = vi.fn(async (url: string) =>
       String(url).includes('/registration/password/')
         ? json({ signedIn: true, csrfToken: 'rotated' })
-        : json({ id: 7, email: 'jordan@example.com', current_role_name: 'student', must_change_password: false }),
+        : json({ id: 7, email: 'jordan@example.com', current_role_name: role, must_change_password: false }),
     )
     vi.stubGlobal('fetch', send)
     const wrapper = mountPage({ registration: true })
@@ -80,7 +83,7 @@ describe('straight after registering', () => {
       body: { token: 'signed-token', password: 'a-good-password' },
     })
     expect(calls(send).some((call) => call.url.includes('/api/v1/users/me/'))).toBe(true)
-    expect(router.replace).toHaveBeenCalledWith('/profile')
+    expect(router.replace).toHaveBeenCalledWith(destination)
     // Used: let go.
     expect(heldRegistrationPassword()).toBeNull()
   })

@@ -30,6 +30,7 @@ from apps.groups.models import (
     Countries, CountryStates, GroupAutoNameUnavailable, GroupCodeReservation, GroupCodeUnavailable,
     GroupInterest, GroupMembership, Groups,
 )
+from apps.groups.models.country_states import normalize_state_name
 from apps.groups.services import sync_supervisor_memberships_for_student
 from apps.resources.models import RoleAssignmentHistory
 from apps.submissions.services import current_cohort
@@ -274,12 +275,8 @@ class IntakeInput(StrictInput):
             elif joining:
                 if count != 1:
                     errors["payload.students"] = "Joining a group registers only you."
-            # A student's group may start with just them; a supervisor's has two or more.
-            elif not (1 if journey == "student_team" else 2) <= count <= GROUP_MAX_STUDENTS:
-                errors["payload.students"] = (
-                    "A group can have up to five students." if journey == "student_team"
-                    else "A group must contain two to five students."
-                )
+            elif not 2 <= count <= GROUP_MAX_STUDENTS:
+                errors["payload.students"] = "A group must contain two to five students."
             # Shared interests are optional here: a student group's are sent as
             # each member's own (its creator's are needed, below). Register a
             # student group asks for them on its page.
@@ -586,7 +583,7 @@ def resolve_location(student):
         country_name__iexact=student["country"], defaults={"country_name": student["country"]},
     )
     state = None
-    region = student["state"]
+    region = normalize_state_name(country.country_name, student["state"])
     if region and region.casefold() != country.country_name.casefold():
         state, _ = CountryStates.objects.get_or_create(
             country=country, state_name__iexact=region, defaults={"state_name": region},
@@ -1386,9 +1383,7 @@ class RegistrationCountriesView(APIView):
 
 
 class RegistrationStatesView(APIView):
-    """GET ?country=Australia: that country's states as the database holds
-    them (Australia's loaded by groups' 0013 migration), for the registration
-    form's dropdown. Open to anyone, as registration is."""
+    """List the chosen country's states or equivalent regions for public registration."""
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []

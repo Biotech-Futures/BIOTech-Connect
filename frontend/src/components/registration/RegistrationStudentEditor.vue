@@ -96,8 +96,6 @@
           :error="fieldError('country')"
           :required="markRequired"
         />
-        <!-- In Australia, its State (required, a dropdown of its states and
-             territories); elsewhere typed in (optional). -->
         <RegistrationTextField
           :id="fieldId('state')"
           v-model="student.state"
@@ -157,32 +155,37 @@
       />
     </template>
 
-    <div v-if="showGuardian" class="guardian-editor">
-      <label v-if="allowGuardianDefer" class="defer-control">
-        <input v-model="provideGuardian" type="checkbox" />
-        <span>
-          <strong>Add guardian contact (optional)</strong>
-          <small>
-            If not provided now, the student will need to add these details before guardian
-            permission can be requested.
-          </small>
-        </span>
-      </label>
+    <div
+      v-if="showGuardian"
+      class="guardian-editor"
+      :role="allowGuardianDefer ? 'group' : undefined"
+      :aria-labelledby="allowGuardianDefer ? fieldId('guardian-question') : undefined"
+      :aria-describedby="allowGuardianDefer ? fieldId('guardian-context') : undefined"
+    >
+      <div v-if="allowGuardianDefer" class="guardian-intro">
+        <strong :id="fieldId('guardian-question')">
+          Do you know this {{ section === 'teammate' ? 'team member' : 'student' }}’s guardian contact details? (Optional)
+        </strong>
+        <small :id="fieldId('guardian-context')">
+          If not provided now, the student will need to add these details before guardian
+          permission can be requested.
+        </small>
+      </div>
 
-      <div v-if="!student.guardianDeferred" class="student-editor__grid">
+      <div v-if="allowGuardianDefer || !student.guardianDeferred" class="student-editor__grid">
         <RegistrationTextField
           :id="fieldId('guardian.firstName')"
           v-model="student.guardian.firstName"
           label="Guardian first name"
           :error="fieldError('guardian.firstName')"
-          :required="markRequired"
+          :required="guardianRequired"
         />
         <RegistrationTextField
           :id="fieldId('guardian.lastName')"
           v-model="student.guardian.lastName"
           label="Guardian last name"
           :error="fieldError('guardian.lastName')"
-          :required="markRequired"
+          :required="guardianRequired"
         />
         <RegistrationTextField
           :id="fieldId('guardian.email')"
@@ -190,7 +193,7 @@
           label="Guardian email"
           type="email"
           :error="fieldError('guardian.email')"
-          :required="markRequired"
+          :required="guardianRequired"
           wide
           @blur="emit('box-left', 'guardian.email')"
         />
@@ -204,7 +207,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, watch, watchEffect } from 'vue'
 
 import AppSelect, { type AppSelectOption } from '@/components/AppSelect.vue'
 import EmailBoxError from '@/components/registration/EmailBoxError.vue'
@@ -227,11 +230,11 @@ const props = withDefaults(
     section: 'identity' | 'profile' | 'guardian' | 'full' | 'teammate'
     errors: Record<string, string>
     allowGuardianDefer?: boolean
+    requiredTeammate?: boolean
     showInterests?: boolean
     /** Schools the others in their group gave, offered as theirs is typed. */
     schoolSuggestions?: string[]
-    /** States the others in their group gave, for a typed state (outside
-     *  Australia, whose states are a dropdown). */
+    /** States the others in their group gave, for countries without a list. */
     regionSuggestions?: string[]
     /** Its boxes' checks, by their paths (registration/emailFieldCheck): the
      *  state for the address (or school) there now. */
@@ -271,7 +274,7 @@ const YEAR_LEVEL_OPTIONS: AppSelectOption[] = ['9', '10', '11', '12'].map((year)
   value: year,
   label: `Year ${year}`,
 }))
-// The countries, and in Australia its states, from the database, for dropdowns.
+// Countries and their states from the database for dropdowns.
 const countryOptions = useCountryOptions()
 const stateOptions = useStateOptions(() => student.value.country)
 // Another country: its state or region starts again (NSW isn't Algeria's).
@@ -286,9 +289,7 @@ watch(
 )
 
 const showIdentity = computed(() => ['identity', 'full', 'teammate'].includes(props.section))
-// A group member (teammate) is asked for only once any of their details are
-// given, so their fields carry no *.
-const markRequired = computed(() => props.section !== 'teammate')
+const markRequired = computed(() => props.section !== 'teammate' || props.requiredTeammate)
 // A group member (teammate) gives their school, year and location too.
 const showProfile = computed(() => ['profile', 'full', 'teammate'].includes(props.section))
 const showGuardian = computed(
@@ -296,12 +297,16 @@ const showGuardian = computed(
     ['guardian', 'full'].includes(props.section) ||
     (props.section === 'teammate' && props.allowGuardianDefer),
 )
-const provideGuardian = computed({
-  get: () => !student.value.guardianDeferred,
-  set: (value: boolean) => {
-    student.value.guardianDeferred = !value
-  },
-})
+const guardianRequired = computed(() =>
+  props.allowGuardianDefer ? !student.value.guardianDeferred : markRequired.value,
+)
+
+// Blank optional contact defers permission. Once started, validate the full contact.
+watchEffect(() => {
+  if (!props.allowGuardianDefer) return
+  const { firstName, lastName, email } = student.value.guardian
+  student.value.guardianDeferred = ![firstName, lastName, email].some((value) => value.trim())
+}, { flush: 'sync' })
 const safePrefix = computed(() => props.prefix.replace(/[^a-zA-Z0-9_-]/g, '-'))
 const fieldId = (field: string) => `${safePrefix.value}-${field.replace(/\./g, '-')}`
 const fieldError = (field: string) => props.errors[`${props.prefix}.${field}`]
@@ -333,10 +338,8 @@ const fieldError = (field: string) => props.errors[`${props.prefix}.${field}`]
 }
 
 .guardian-editor {
-  padding-top: 26px;
   display: grid;
   gap: 22px;
-  border-top: 1px solid var(--registration-line);
 }
 
 .select-field {
@@ -398,35 +401,18 @@ const fieldError = (field: string) => props.errors[`${props.prefix}.${field}`]
   line-height: 1.35;
 }
 
-.defer-control {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  cursor: pointer;
-}
-
-/* In rem, as its text is, so it stays centred on the heading's line at any
-   text size: half that line (0.9rem at 1.6) less half the box. */
-.defer-control input {
-  flex: 0 0 auto;
-  width: 1.125rem;
-  height: 1.125rem;
-  margin-top: calc((0.9rem * 1.6 - 1.125rem) / 2);
-  accent-color: var(--registration-green);
-}
-
-.defer-control span {
+.guardian-intro {
   display: grid;
   gap: 3px;
 }
 
-.defer-control strong {
+.guardian-intro strong {
   color: var(--registration-ink);
-  font-size: 0.9rem;
+  font-size: 1.05rem;
   line-height: 1.6;
 }
 
-.defer-control small {
+.guardian-intro small {
   color: var(--registration-muted);
   font-size: 0.82rem;
   line-height: 1.45;

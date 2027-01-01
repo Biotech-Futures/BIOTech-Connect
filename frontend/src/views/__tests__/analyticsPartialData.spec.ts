@@ -149,8 +149,14 @@ async function downloadedCsv(wrapper: VueWrapper, option = 'Summary') {
 }
 const error = new Error('HTTP 500')
 
+function useFixtureDate() {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-10-20T12:00:00Z'))
+}
+
 describe('independent analytics sources', () => {
   it('includes years recorded only in the yearly login history', () => {
+    useFixtureDate()
     expect(data.analyticsYears({
       users: [],
       groupActivity: activity,
@@ -189,6 +195,7 @@ describe('independent analytics sources', () => {
   })
 
   it('lists recorded user years, defaults to the current year and rebuilds users for a selected year', async () => {
+    useFixtureDate()
     vi.mocked(api.fetchAllUsers).mockResolvedValue([
       student,
       {
@@ -227,6 +234,7 @@ describe('independent analytics sources', () => {
   })
 
   it('offers historical years and compares overview participants with the previous year', async () => {
+    useFixtureDate()
     const participant = (id: number, role: string, createdAt: string) => ({
       ...student,
       id,
@@ -297,8 +305,7 @@ describe('independent analytics sources', () => {
   })
 
   it('keeps logins made during the latest activity day', () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-10-20T12:00:00Z'))
+    useFixtureDate()
     const loginActivity = (date: string, year: number) => ({
       by_day: [{ date, students: 1, mentors: 0, supervisors: 0, total: 1 }],
       by_year: [{ year, students: 1, mentors: 0, supervisors: 0, total: 1 }],
@@ -330,8 +337,7 @@ describe('independent analytics sources', () => {
   })
 
   it('shows past-year login rates as unavailable when no logins were recorded that year', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-10-20T12:00:00Z'))
+    useFixtureDate()
     vi.mocked(api.fetchAllUsers).mockResolvedValue([
       student,
       { ...student, id: 2, role: 'mentor', createdAt: '2025-08-01T00:00:00Z', invitedAt: '2025-08-01T00:00:00Z', activatedAt: '2025-08-01T00:00:00Z' },
@@ -352,8 +358,7 @@ describe('independent analytics sources', () => {
   })
 
   it('exports participant details as they stood in the selected past year', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-10-20T12:00:00Z'))
+    useFixtureDate()
     const registered2025 = { createdAt: '2025-08-01T00:00:00Z', invitedAt: '2025-08-01T00:00:00Z', activatedAt: '2025-08-01T00:00:00Z' }
     vi.mocked(api.fetchAllUsers).mockResolvedValue([
       student,

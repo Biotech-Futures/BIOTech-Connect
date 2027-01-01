@@ -1202,18 +1202,20 @@ describe('registration gateway UI integration', () => {
     const setup = setupOf(wrapper)
     setup.forms.studentTeam.teammates.push({
       ...setup.forms.studentTeam.teammates[0],
+    }, {
+      ...setup.forms.studentTeam.teammates[0],
     })
-    setup.clientErrors['studentTeam.teammates.0.email'] = 'Removed client error.'
-    setup.clientErrors['studentTeam.teammates.1.email'] = 'Remaining client error.'
-    setup.serverFieldErrors['studentTeam.teammates.0.email'] = 'Removed server error.'
-    setup.serverFieldErrors['studentTeam.teammates.1.email'] = 'Remaining server error.'
+    setup.clientErrors['studentTeam.teammates.1.email'] = 'Removed client error.'
+    setup.clientErrors['studentTeam.teammates.2.email'] = 'Remaining client error.'
+    setup.serverFieldErrors['studentTeam.teammates.1.email'] = 'Removed server error.'
+    setup.serverFieldErrors['studentTeam.teammates.2.email'] = 'Remaining server error.'
 
-    setup.removeStudentTeammate(0)
+    setup.removeStudentTeammate(1)
 
-    expect(setup.clientErrors['studentTeam.teammates.0.email']).toBe('Remaining client error.')
-    expect(setup.serverFieldErrors['studentTeam.teammates.0.email']).toBe('Remaining server error.')
-    expect(setup.clientErrors['studentTeam.teammates.1.email']).toBeUndefined()
-    expect(setup.serverFieldErrors['studentTeam.teammates.1.email']).toBeUndefined()
+    expect(setup.clientErrors['studentTeam.teammates.1.email']).toBe('Remaining client error.')
+    expect(setup.serverFieldErrors['studentTeam.teammates.1.email']).toBe('Remaining server error.')
+    expect(setup.clientErrors['studentTeam.teammates.2.email']).toBeUndefined()
+    expect(setup.serverFieldErrors['studentTeam.teammates.2.email']).toBeUndefined()
 
     setup.forms.supervisorGroup.students.push({
       ...setup.forms.supervisorGroup.students[0],

@@ -1,6 +1,7 @@
 <template>
-  <p v-if="state?.status === 'checking'" class="email-check-note email-check-note--checking" role="status">
-    Checking this {{ subject }}…
+  <!-- Show school progress and field warnings. Hard errors appear on the field. -->
+  <p v-if="subject === 'school' && state?.status === 'checking'" class="email-check-note email-check-note--checking" role="status">
+    Checking this school…
   </p>
   <div v-else-if="state?.status === 'soft' && state.warnings" class="email-check-note__ticks" role="status">
     <label v-for="warning in state.warnings" :key="warning.override" class="email-check-note__tick">
