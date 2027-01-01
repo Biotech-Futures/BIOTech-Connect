@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/utils/liveAnalyticsApi'
 import * as data from '@/utils/liveAnalyticsData'
 
@@ -122,7 +122,12 @@ describe('shared analytics cache', () => {
 })
 
 describe('buildGroupsAnalytics', () => {
+  afterEach(() => vi.useRealTimers())
+
   it('buckets group size from 0 to 5 students and flags groups above the limit', () => {
+    // Undated groups belong to the current year.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-20T12:00:00Z'))
     const member = (id: number, role = 'student') => ({ id: String(id), name: `M${id}`, email: '', role, membershipId: id })
     const group = (id: string, studentCount: number) => ({
       id, name: id, createdAt: '', updatedAt: '', mentor: null,
