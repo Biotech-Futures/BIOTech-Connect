@@ -120,7 +120,8 @@
       v-model:search="searchInput"
       search-placeholder="Group or member name"
       empty-message="No groups found."
-      :action-columns="2"
+      :action-columns="isPast ? 1 : 2"
+      :selectable="!isPast"
       clickable-rows
       @row-click="openDetail(toGroup($event))"
       @update:selected="onTableSelected"
@@ -134,6 +135,30 @@
           <span class="table-filter-label">Mentor status</span>
           <AppSelect v-model="mentorStatus" class="table-filter" aria-label="Mentor status" :options="MENTOR_STATUS_OPTIONS" />
         </label>
+        <div v-if="isPast" class="table-filter-field">
+          <label class="table-filter-label" for="group-year-filter">Year</label>
+          <AppSelect
+            id="group-year-filter"
+            v-model="pastYear"
+            class="table-filter"
+            :options="pastYearOptions"
+            :disabled="loading"
+            @change="reloadFromFirstPage"
+          />
+        </div>
+      </template>
+      <template v-if="pastYears.length" #search-side>
+        <button
+          type="button"
+          class="btn btn-outline admin-groups__past"
+          :class="{ 'btn-outline--white': isPast }"
+          data-test="past-groups"
+          :disabled="loading || busy"
+          @click="togglePast"
+        >
+          <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+          <span>{{ isPast ? 'This Year' : 'Past Years' }}</span>
+        </button>
       </template>
       <template #cell-name="{ row }">
         <span class="admin-groups__name">{{ toGroup(row).name }}</span>
@@ -153,7 +178,7 @@
       <template #actions="{ row, column }">
         <!-- The group's own page, as its members see it: tasks, chat and submission. -->
         <RouterLink
-          v-if="column === 0"
+          v-if="column === 0 && !isPast"
           :to="{ name: 'group-detail', params: { id: toGroup(row).id } }"
           class="btn btn-sm btn-outline"
           @click.stop
@@ -171,7 +196,7 @@
       </template>
     </AppDataTable>
 
-    <GroupDetailModal v-if="detailOpen" v-model="detailOpen" :group="detailGroup" @changed="onDetailChanged" />
+    <GroupDetailModal v-if="detailOpen" v-model="detailOpen" :group="detailGroup" :past-year="yearParam" @changed="onDetailChanged" />
 
     <!-- Bulk delete confirm (forces the DELETE keyword when select-all / force) -->
     <ConfirmDialog
@@ -277,6 +302,7 @@ import {
   type AdminGroupDetail,
   type GroupListDetailParams
 } from '@/utils/adminAPI'
+import { usePastYear } from '@/composables/admin/usePastYear'
 import { fitPageSize, serverPageLimit } from '@/utils/dataTable'
 import { formatShortDate } from '@/utils/date'
 
@@ -321,6 +347,15 @@ const sortState = ref<DataTableSort>({ key: 'createdAt', direction: 'desc' })
 
 let searchDebounce: ReturnType<typeof setTimeout> | undefined
 
+// Looking back at an earlier challenge year's groups: their names and who was
+// in them can be corrected.
+const reloadFromFirstPage = () => {
+  page.value = 1
+  clearSelection()
+  void loadGroups()
+}
+const { pastYear, pastYears, pastYearOptions, isPast, yearParam, togglePast } = usePastYear(reloadFromFirstPage)
+
 const loadGroups = async () => {
   loading.value = true
   error.value = ''
@@ -331,8 +366,10 @@ const loadGroups = async () => {
       search: searchInput.value || undefined,
       mentorStatus: mentorStatus.value || undefined,
       sortBy: sortState.value.key,
-      sortOrder: sortState.value.direction
+      sortOrder: sortState.value.direction,
+      year: yearParam.value
     })
+    pastYears.value = data.past_years ?? []
     rows.value = data.items
     totalCount.value = data.total
   } catch (err) {
@@ -657,7 +694,7 @@ const submitForm = async () => {
     const result =
       formMode.value === 'create'
         ? await createGroup(formName.value.trim() || undefined)
-        : await updateGroup(formGroupId.value!, formName.value.trim())
+        : await updateGroup(formGroupId.value!, formName.value.trim(), yearParam.value)
 
     if (!result.data) {
       formError.value = result.msg || 'Something went wrong.'
@@ -665,7 +702,9 @@ const submitForm = async () => {
     }
 
     formOpen.value = false
-    await loadGroups()
+    // One added while looking back is this year's.
+    if (isPast.value && formMode.value === 'create') togglePast()
+    else await loadGroups()
   } catch (err) {
     formError.value = err instanceof Error ? err.message : 'Something went wrong.'
   } finally {
@@ -705,6 +744,12 @@ const submitForm = async () => {
 }
 
 .admin-groups__actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.admin-groups__past {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;

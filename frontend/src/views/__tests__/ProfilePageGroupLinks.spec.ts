@@ -84,6 +84,21 @@ describe("a supervisor's profile group links, through the app's router", () => {
     wrapper.unmount()
   })
 
+  it('says when the groups will show, when they are refused because the pages are hidden', async () => {
+    setSupervisorPages({ shown: false, shown_from: null })
+    vi.mocked(fetchSupervisorPages).mockResolvedValueOnce({ shown: false, shown_from: null })
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      String(input).includes('mine=true')
+        ? new Response('{"error":"This page isn\'t open yet.","code":"pages_hidden"}', { status: 403 })
+        : new Response('{"results":[]}'))
+    const wrapper = await openProfile()
+
+    const section = wrapper.find('[data-test="supervisor-groups"]')
+    expect(section.text()).toContain('Your groups will show here once the challenge starts.')
+    expect(section.text()).not.toContain('could not be loaded')
+    wrapper.unmount()
+  })
+
   it('turns the names into links when an admin shows the pages', async () => {
     setSupervisorPages({ shown: false, shown_from: null })
     vi.mocked(fetchSupervisorPages).mockResolvedValueOnce({ shown: false, shown_from: null })

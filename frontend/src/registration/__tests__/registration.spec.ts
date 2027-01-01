@@ -8,15 +8,17 @@ import {
   createPendingPeer,
   createRegistrationForms,
   findCrossRoleEmailConflicts,
+  csvGroups,
   parseRegistrationCsv,
   parseRegistrationInterests,
   registrationCsvTemplate,
   revalidateRegistrationCsvRows,
+  type CsvHeader,
 } from '@/registration/registration'
 import { buildRegistrationRequest } from '@/registration/registrationGateway'
 
 const studentCsv = () =>
-  `${registrationCsvTemplate()}Alex,Morgan,alex.morgan@example.edu.au,Example Secondary College,10,Australia,NSW,"Biomedical Innovations, AI & Robotics and Smart Systems",Taylor,Morgan,taylor.morgan@example.com\r\n`
+  `${registrationCsvTemplate()},,Alex,Morgan,alex.morgan@example.edu.au,Example Secondary College,10,Australia,NSW,"Biomedical Innovations, AI & Robotics and Smart Systems",Taylor,Morgan,taylor.morgan@example.com\r\n`
 
 describe('registration form factories', () => {
   it('does not assign the deferred grouping preference in the form or CSV template', () => {
@@ -27,9 +29,9 @@ describe('registration form factories', () => {
 
   it("leaves out the guardian's relationship, and ignores extra columns and the rows only they fill", () => {
     expect(registrationCsvTemplate()).toBe(
-      'First Name,Last Name,Email,School,Year Level,Country,State,Area(s) of Interest,Guardian First Name,Guardian Last Name,Guardian Email\r\n',
+      "Group,Group's Area(s) of Interest,First Name,Last Name,Email,School,Year Level,Country,State,Area(s) of Interest,Guardian First Name,Guardian Last Name,Guardian Email\r\n",
     )
-    const extra = `${CSV_HEADERS.join(',')},guardian_relationship,notes\r\nAlex,Morgan,alex@example.edu.au,Example Secondary College,10,Australia,NSW,Biomedical Innovations,Taylor,Morgan,taylor@example.com,Parent,Keen\r\n,,,,,,,,,,,,Just a note\r\n`
+    const extra = `${CSV_HEADERS.join(',')},guardian_relationship,notes\r\n,,Alex,Morgan,alex@example.edu.au,Example Secondary College,10,Australia,NSW,Biomedical Innovations,Taylor,Morgan,taylor@example.com,Parent,Keen\r\n,,,,,,,,,,,,,,Just a note\r\n`
     const result = parseRegistrationCsv(extra)
     expect(result.errors).toEqual([])
     expect(result.rows).toHaveLength(1)
@@ -295,7 +297,7 @@ describe('parseRegistrationCsv', () => {
   })
 
   it("takes the template's names, or the old ones, in any case", () => {
-    const row = 'Alex,Morgan,alex@example.edu.au,Example Secondary College,10,Australia,NSW,,,,'
+    const row = ',,Alex,Morgan,alex@example.edu.au,Example Secondary College,10,Australia,NSW,,,,'
     for (const headers of [
       CSV_HEADERS.map((header) => CSV_HEADER_LABELS[header]),
       [...CSV_HEADERS],
@@ -314,9 +316,82 @@ describe('parseRegistrationCsv', () => {
 
     expect(result.rows).toEqual([])
     expect(result.errors).toEqual([
-      'Column 1 must be First Name, not last_name.',
-      'Column 2 must be Last Name, not first_name.',
+      'Column 1 must be Group, not group_interests.',
+      "Column 2 must be Group's Area(s) of Interest, not group.",
     ])
+  })
+
+  it("takes an older template's columns, with no one in a group", () => {
+    const old =
+      'First Name,Last Name,Email,School,Year Level,Country,State,Area(s) of Interest,Guardian First Name,Guardian Last Name,Guardian Email'
+    const { errors, rows } = parseRegistrationCsv(
+      `${old}\r\nAlex,Morgan,alex@example.edu.au,High School,10,Australia,NSW,Water & Energy Tech,Pat,Morgan,pat@example.com\r\n`,
+    )
+    expect(errors).toEqual([])
+    expect(rows[0]).toMatchObject({
+      category: 'valid',
+      values: { group: '', group_interests: '', interests: 'Water & Energy Tech', guardian_email: 'pat@example.com' },
+    })
+  })
+})
+
+describe("a spreadsheet's groups", () => {
+  // One row each: its group, its group's areas, then what else is changed.
+  const sheet = (...students: [string, string, Partial<Record<CsvHeader, string>>?][]) =>
+    parseRegistrationCsv(
+      [
+        CSV_HEADERS.join(','),
+        ...students.map(([group, areas, changes], index) => {
+          const row: Record<CsvHeader, string> = {
+            group, group_interests: areas, first_name: 'Student', last_name: String.fromCharCode(65 + index),
+            email: `student${index}@example.test`, school: 'High School', year_level: '10', country: 'Australia',
+            state: 'NSW', interests: '', guardian_first_name: 'Pat', guardian_last_name: 'Lee',
+            guardian_email: `pat${index}@family.test`, ...changes,
+          }
+          return CSV_HEADERS.map((header) => `"${row[header]}"`).join(',')
+        }),
+      ].join('\r\n'),
+    ).rows
+  const water = 'Water & Energy Tech'
+  const space = 'Space & Astrobiology'
+
+  it('are the rows with the same Group, wherever they are and however it is typed', () => {
+    const rows = sheet(['Team A', `${water}, ${space}`], ['', '', { interests: water }], [' team  a ', `${space};${water.toLowerCase()}`])
+    expect(rows.map((row) => row.category)).toEqual(['valid', 'valid', 'valid'])
+    // In the options' order, so the same areas are the same.
+    expect(csvGroups(rows)).toEqual([{ label: 'Team A', interests: [space, water], rows: [0, 2] }])
+  })
+
+  it('have 2 to 5 students, which excluding one can change', () => {
+    const alone = sheet(['Team A', water])
+    expect(alone[0]!.fieldErrors!.group).toBe('Team A has 1 student. A group needs 2 to 5.')
+    const six = sheet(...Array.from({ length: 6 }, (): [string, string] => ['1', water]))
+    expect(new Set(six.map((row) => row.fieldErrors!.group))).toEqual(new Set(['1 has 6 students. A group needs 2 to 5.']))
+    const five = revalidateRegistrationCsvRows(six, [six[2]!.rowNumber])
+    expect(five.every((row) => row.category === 'valid')).toBe(true)
+  })
+
+  it('have one set of areas, and at least one', () => {
+    const differ = sheet(['Team A', water], ['Team A', space])
+    expect(differ.map((row) => row.fieldErrors!.group_interests)).toEqual(
+      Array(2).fill("Everyone in Team A needs the same Group's Area(s) of Interest."),
+    )
+    // Left blank on one row is different too.
+    expect(sheet(['Team A', water], ['Team A', ''])[0]!.category).toBe('invalid')
+    expect(sheet(['Team A', ''], ['Team A', ''])[0]!.fieldErrors!.group_interests).toBe(
+      "Enter Group's Area(s) of Interest for Team A.",
+    )
+    expect(sheet(['Team A', 'Knitting'], ['Team A', 'Knitting'])[0]!.fieldErrors!.group_interests).toBe(
+      'Not an Area(s) of Interest option: Knitting.',
+    )
+  })
+
+  it("are new ones only, and their areas are used over a student's own", () => {
+    expect(sheet(['BTF07', water], ['btf07', water])[0]!.fieldErrors!.group).toContain('looks like an existing group')
+    expect(sheet(['', water])[0]!.fieldErrors!.group).toBe('Enter a group, or use Area(s) of Interest for a student on their own.')
+    // Their own are blanked, even ones that aren't options; not on their own.
+    const rows = sheet(['Team A', water, { interests: space }], ['Team A', water, { interests: 'Knitting' }], ['', '', { interests: space }])
+    expect(rows.map((row) => [row.category, row.values.interests])).toEqual([['valid', ''], ['valid', ''], ['valid', space]])
   })
 })
 
@@ -341,7 +416,7 @@ describe('registration payload and email rules', () => {
     ])
   })
 
-  it('normalizes emails without confirmation fields, pronouns or a photo', () => {
+  it('normalizes emails without confirmation fields', () => {
     const forms = createRegistrationForms()
     forms.studentIndividual.student.email = ' Student@Example.com '
     forms.studentIndividual.student.emailConfirm = 'Student@Example.com'
@@ -351,8 +426,6 @@ describe('registration payload and email rules', () => {
 
     expect(payload.student.email).toBe('student@example.com')
     expect(payload.student.emailConfirm).toBeUndefined()
-    expect(payload.student).not.toHaveProperty('pronouns')
-    expect(payload.student).not.toHaveProperty('profilePhoto')
   })
 
   it('removes client-only payload values through the shared sanitizer', () => {

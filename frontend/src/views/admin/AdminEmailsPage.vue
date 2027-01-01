@@ -100,13 +100,25 @@
       </aside>
 
       <div v-if="logOpen" class="admin-emails__main" data-test="emails-log-panel">
+        <EmailCheckLog
+          v-if="logKey === EMAIL_CHECKS_KEY"
+          :checks="failedChecks"
+          :loading="failedChecksLoading"
+          :error="failedChecksError"
+        />
         <EmailLog
+          v-else
           :emails="log"
           :selected-key="logKey"
           :loading="logLoading"
           :error="logError"
           :mail-api="mailApi"
         />
+        <!-- All emails: the failed email checks too, after them. -->
+        <template v-if="logKey === '' && failedChecks?.failures.length">
+          <h3 class="admin-emails__checks-title">QuickEmailVerification</h3>
+          <EmailCheckLog :checks="failedChecks" :loading="false" error="" />
+        </template>
       </div>
 
       <div class="admin-emails__main" v-else-if="selected">
@@ -163,12 +175,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ConfirmDialog from '@/components/admin/ConfirmDialog.vue'
+import EmailCheckLog from '@/components/admin/emails/EmailCheckLog.vue'
 import EmailEditor from '@/components/admin/emails/EmailEditor.vue'
 import EmailLog from '@/components/admin/emails/EmailLog.vue'
 import EmailPreview from '@/components/admin/emails/EmailPreview.vue'
 import EmailTypeList from '@/components/admin/emails/EmailTypeList.vue'
 import { useSystemEmails } from '@/composables/admin/useSystemEmails'
 import {
+  fetchFailedEmailChecks,
   fetchSystemEmailLog,
   fetchSystemEmailAlwaysOn,
   fetchSystemEmailMailApi,
@@ -177,7 +191,7 @@ import {
 } from '@/utils/adminAPI'
 import { apiErrorFromUnknown } from '@/utils/apiError'
 import { formatStatementTime } from '@/utils/date'
-import { mailApiNote, type SystemEmailAlwaysOn, type SystemEmailLogEntry, type SystemEmailMailApi } from '@/utils/systemEmail'
+import { EMAIL_CHECKS_KEY, mailApiNote, type FailedEmailChecks, type SystemEmailAlwaysOn, type SystemEmailLogEntry, type SystemEmailMailApi } from '@/utils/systemEmail'
 
 const {
   loading,
@@ -222,6 +236,22 @@ const log = ref<SystemEmailLogEntry[]>([])
 const logLoading = ref(false)
 const logError = ref('')
 const mailApi = ref<SystemEmailMailApi | null>(null)
+// QuickEmailVerification's failed checks, read as the log opens and each time
+// they're picked.
+const failedChecks = ref<FailedEmailChecks | null>(null)
+const failedChecksLoading = ref(false)
+const failedChecksError = ref('')
+const loadFailedChecks = async () => {
+  failedChecksLoading.value = true
+  failedChecksError.value = ''
+  try {
+    failedChecks.value = await fetchFailedEmailChecks()
+  } catch (err) {
+    failedChecksError.value = apiErrorFromUnknown(err, "Couldn't load the failed checks. Try again shortly.").message
+  } finally {
+    failedChecksLoading.value = false
+  }
+}
 
 // The alerts at the top: Azure's Always On off, and a Hostinger Mail API key
 // missing or refused (a check Hostinger simply didn't answer stays on the
@@ -269,8 +299,9 @@ const markSeen = async () => {
 }
 
 // Picking another email, or All emails, leaves the page shown.
-watch(logKey, () => {
+watch(logKey, (key) => {
   if (logOpen.value) void markSeen()
+  if (key === EMAIL_CHECKS_KEY) void loadFailedChecks()
 })
 
 onBeforeUnmount(() => {
@@ -284,6 +315,7 @@ const toggleLog = async () => {
     logKey.value = ''
     return
   }
+  void loadFailedChecks()
   // Read afresh each time: emails go out while the page is open.
   logLoading.value = true
   logError.value = ''
@@ -344,6 +376,12 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.admin-emails__checks-title {
+  margin: 1rem 0 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
 .admin-emails {
   display: flex;
   flex-direction: column;

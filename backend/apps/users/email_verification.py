@@ -282,6 +282,15 @@ def _ask_once(email: str, name: str, key: str, seen: dict):
     return result, data
 
 
+def failed_requests():
+    """The requests that got no answer, for Failed Sending Emails. Not the
+    free key running out when there's a paid one, which is asked instead."""
+    rows = EmailVerificationRequest.objects.exclude(outcome__in=(VALID, INVALID, UNKNOWN))
+    if getattr(settings, "QEV_PAID_API_KEY", ""):
+        rows = rows.exclude(key="free", outcome=OUT_OF_CREDIT)
+    return rows
+
+
 def _record_request(name: str, outcome, remaining: Optional[int]) -> None:
     """One row for one real request: what came of it and the credit it cost
     (1 for an answer, 0 for a failure). Never stops the lookup it records."""

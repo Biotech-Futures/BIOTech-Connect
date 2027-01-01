@@ -13,12 +13,16 @@ student's place in the registration (0 when not given), for override paths;
 ``overrides`` are those already ticked, as at Submit.
 
 Answer, always 200: ``{"results": {<field>: {"ok": true}, or {"ok": false,
-"severity": "hard", "code", "message"}, or {"ok": false, "severity": "soft",
-"warnings": [{"code", "message", "field", "override_field"}]}}}``. Each kind runs
+"severity": "hard", "code", "message", "sign_in"?}, or {"ok": false, "severity":
+"soft", "warnings": [{"code", "message", "field", "override_field"}]}}}``.
+``sign_in`` (true) comes with an ``email_taken`` when the account is the same
+kind as the person registering (a student's for ``student``, and so on) and can
+be signed in to, so the page can offer that instead. Each kind runs
 Submit's own checks in order and stops at the first hard problem; the mailbox
 is a fresh answer on file, or one lookup that's stored for Submit (within
 QEV_DAILY_LOOKUP_CAP). While any field has a hard problem, no soft one is
-given, as at Submit. A field gets at most one warning: the mailbox's first.
+given, as at Submit. A field gets every warning Submit would give about it,
+the mailbox's first.
 """
 from __future__ import annotations
 
@@ -33,6 +37,7 @@ from . import email_verification
 from .mentor_registration import (
     JOURNEY as MENTOR_JOURNEY, MENTOR_EMAIL_TAKEN, MENTOR_NAME, mentor_email_taken,
 )
+from .models import MentorProfile, StudentProfile, SupervisorProfile
 from .registration_intake import (
     MAX_CSV_ROWS, STUDENT_JOURNEYS, StrictInput, current_window, error_fields, registration_field,
 )
@@ -58,6 +63,9 @@ OWN = {
     "mentor": ("mentor", MENTOR_NAME),
     "supervisor_self": ("supervisor", SUPERVISOR_NAME),
 }
+# The account each kind signs in to instead of registering again, told by its
+# profile.
+OWN_PROFILES = {"student": StudentProfile, "mentor": MentorProfile, "supervisor_self": SupervisorProfile}
 SAME_AS_STUDENT = {
     "guardian": (GUARDIAN_IS_SELF, "guardian_same_as_student"),
     "supervisor": (SUPERVISOR_IS_SELF, "supervisor_same_as_student"),
@@ -144,8 +152,17 @@ def _check(kind, email, student_email, answers):
     getattr(validator, f"validate_{name}")(value)
 
 
-def _warning(item, answers):
-    """The field's first soft warning not already confirmed, with Submit's paths."""
+def _can_sign_in(kind, email) -> bool:
+    """Whether ``email``'s account is one ``kind`` signs in to: theirs by its
+    profile, and active (a suspended or deactivated one is refused)."""
+    profile = OWN_PROFILES.get(kind)
+    return profile is not None and profile.objects.filter(
+        user__email__iexact=email.strip(), user__is_active=True,
+    ).exists()
+
+
+def _warnings(item, answers) -> list[dict]:
+    """The field's soft warnings not already confirmed, with Submit's paths."""
     kind, email = item["kind"], item["email"].strip()
     named = bool(item["firstName"].strip() or item["lastName"].strip())
     if kind == "school":
@@ -168,19 +185,17 @@ def _warning(item, answers):
             mailbox_warning(answers, email, "Title", invalid_is_error=True),
             named and name_email_warning(item["firstName"], item["lastName"], email, whose),
         ]
-    warning = next((w for w in found if w and not item["overrides"].get(w["override_field"])), None)
-    if warning is None:
-        return None
+    warnings = [w for w in found if w and not item["overrides"].get(w["override_field"])]
     if kind in OWN:
         prefix = OWN[kind][0]
-        return {
+        return [{
             **warning, "field": f"{prefix}.email", "override_field": f"{prefix}.overrides.{warning['override_field']}",
-        }
+        } for warning in warnings]
     index = 0 if kind == "supervisor" else item["student"]
-    return {
+    return [{
         **warning, "field": registration_field(warning["field"], item["student"]),
         "override_field": f"students.{index}.overrides.{warning['override_field']}",
-    }
+    } for warning in warnings]
 
 
 def check_fields(fields) -> dict:
@@ -192,14 +207,16 @@ def check_fields(fields) -> dict:
         except serializers.ValidationError as error:
             detail = error.detail[0] if isinstance(error.detail, list) else error.detail
             results[item["field"]] = {"ok": False, "severity": "hard", "code": detail.code, "message": str(detail)}
+            if detail.code == "email_taken" and _can_sign_in(item["kind"], item["email"]):
+                results[item["field"]]["sign_in"] = True
         else:
             results[item["field"]] = {"ok": True}
     if any(not result["ok"] for result in results.values()):
         return results
     for item in fields:
-        warning = _warning(item, answers)
-        if warning:
-            results[item["field"]] = {"ok": False, "severity": "soft", "warnings": [warning]}
+        warnings = _warnings(item, answers)
+        if warnings:
+            results[item["field"]] = {"ok": False, "severity": "soft", "warnings": warnings}
     return results
 
 

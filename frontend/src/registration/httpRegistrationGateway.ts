@@ -1,4 +1,5 @@
 import type {
+  RegistrationEmailCode,
   RegistrationGateway,
   RegistrationGatewayResult,
   RegistrationReceipt,
@@ -81,6 +82,17 @@ const normalizeReceipt = (
     submittedAt,
     ...(typeof groupCode === 'string' && groupCode ? { groupCode } : {}),
     ...(typeof passwordToken === 'string' && passwordToken ? { passwordToken } : {}),
+  }
+}
+
+const readConfirmEmail = (data: unknown): RegistrationEmailCode | null => {
+  const asked = isRecord(data) ? data.confirmEmail : null
+  if (!isRecord(asked) || typeof asked.email !== 'string' || !asked.email) return null
+  const resendIn = Number(asked.resendIn)
+  return {
+    email: asked.email,
+    sent: asked.sent === true,
+    resendIn: Number.isFinite(resendIn) && resendIn > 0 ? resendIn : 0,
   }
 }
 
@@ -238,6 +250,14 @@ export const createHttpRegistrationGateway = ({
         },
       }
     : {}),
+  async checkRegistration(request, options) {
+    // Submit's own request, only checked: nothing wrong answers without a
+    // receipt, so only what's to correct or confirm counts.
+    const checked = await createHttpRegistrationGateway({
+      endpoint: `${endpoint}?check=1`, fetchImpl, ensureCsrf,
+    }).submit(request, options)
+    return !checked.ok && (checked.warnings?.length || checked.fieldErrors) ? checked : null
+  },
   async submit(request, options = {}): Promise<RegistrationGatewayResult> {
     const csrfApiBaseUrl = csrfBaseUrl(endpoint)
     let csrfReady = false
@@ -253,7 +273,7 @@ export const createHttpRegistrationGateway = ({
       }
     }
 
-    let body: string
+    let body: string | FormData
     const headers = buildSessionHeaders({
       includeCSRF: true,
       csrfApiBaseUrl,
@@ -265,6 +285,7 @@ export const createHttpRegistrationGateway = ({
         throw new Error('Registration requires a UUID retry key.')
       }
       headers.set('Idempotency-Key', idempotencyKey)
+      if (options.emailCode) headers.set('X-Registration-Code', options.emailCode)
       if (options.invitationToken) headers.set('X-Registration-Invitation', options.invitationToken)
       const production = buildProductionRegistrationRequest(request, options.overrides)
       // An admin's students' supervisor, when they choose one.
@@ -273,6 +294,24 @@ export const createHttpRegistrationGateway = ({
           options.supervisorEmail.trim()
       }
       body = JSON.stringify(production)
+      const attachments = Object.entries(options.attachments ?? {})
+      if (attachments.length) {
+        const multipart = new FormData()
+        multipart.append('request', body)
+        for (const [prefix, file] of attachments) {
+          // A mentor or supervisor registering themselves: their own photo.
+          if ((request.journey === 'mentor' || request.journey === 'supervisor') && prefix === request.journey) {
+            multipart.append(prefix, file)
+            continue
+          }
+          const index = studentRequestPrefixes(request).indexOf(prefix)
+          if (index < 0) throw new Error('Invalid registration photo field.')
+          multipart.append(`students.${index}`, file)
+        }
+        // The browser writes its own, with the parts' boundary.
+        headers.delete('Content-Type')
+        body = multipart
+      }
     } catch (error) {
       return {
         ok: false,
@@ -335,6 +374,12 @@ export const createHttpRegistrationGateway = ({
       } catch {
         return { ok: false, message: 'Registration could not be submitted. Try again.' }
       }
+    }
+
+    // Not saved yet: they've been emailed a code to confirm their address.
+    if (response.status === 202) {
+      const confirmEmail = readConfirmEmail(await response.json().catch(() => null))
+      if (confirmEmail) return { ok: false, message: 'Confirm your email to finish registering.', confirmEmail }
     }
 
     if (response.status !== 200 && response.status !== 201) {

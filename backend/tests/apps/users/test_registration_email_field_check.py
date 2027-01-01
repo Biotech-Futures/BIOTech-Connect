@@ -7,7 +7,7 @@ from django.core.cache import cache
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from apps.resources.models import Roles
+from apps.resources.models import RoleAssignmentHistory, Roles
 from apps.users.email_field_check import MAX_FIELDS
 from apps.users.mentor_registration import MENTOR_EMAIL_TAKEN
 from apps.users.models import EmailVerification, MentorProfile, SupervisorProfile, User
@@ -71,6 +71,57 @@ class FieldCheckSetup(RegistrationSetup):
         profile.challenge_year = current_cohort()
         profile.save(update_fields=["challenge_year"])
         return email
+
+
+class SignInInsteadTests(FieldCheckSetup, QevTestCase):
+    """``sign_in``: an address already used by the same kind of account."""
+
+    KINDS = ("student", "mentor", "supervisor_self")
+
+    def account(self, email, status):
+        return User.objects.create_user(email=email, account_status=status, is_active=status == "active")
+
+    def mentor(self, email="max.mentor@example.test", status="active"):
+        MentorProfile.objects.create(user=self.account(email, status))
+        return email
+
+    def active_supervisor(self):
+        email = self.supervisor()
+        User.objects.get(email=email).activate()
+        return email
+
+    def offered(self, email):
+        return {kind for kind in self.KINDS if self.one(kind, email).get("sign_in")}
+
+    def test_offered_only_to_the_same_kind_of_account(self):
+        self.assertEqual(self.offered(self.current_student()), {"student"})
+        self.assertEqual(self.offered(self.mentor()), {"mentor"})
+        self.assertEqual(self.offered(self.active_supervisor()), {"supervisor_self"})
+
+    def test_comes_with_the_message_whatever_the_casing(self):
+        self.assertEqual(
+            self.one("mentor", self.mentor().upper()),
+            {**problem("email_taken", MENTOR_EMAIL_TAKEN), "sign_in": True},
+        )
+
+    def test_still_offered_once_a_students_role_has_ended(self):
+        email = self.current_student()
+        RoleAssignmentHistory.objects.filter(user__email=email).delete()
+
+        self.assertEqual(self.offered(email), {"student"})
+
+    def test_not_offered_for_an_account_that_isnt_active(self):
+        # An invited or pending one signs in, but every page then refuses it.
+        for status in ("suspended", "invited", "pending"):
+            with self.subTest(status=status):
+                email = self.mentor(f"{status}@example.test", status)
+
+                self.assertEqual(self.one("mentor", email), problem("email_taken", MENTOR_EMAIL_TAKEN))
+
+    def test_not_offered_for_an_account_with_no_such_profile(self):
+        self.account("admin@example.test", "active")
+
+        self.assertEqual(self.offered("admin@example.test"), set())
 
 
 class StudentTests(FieldCheckSetup, QevTestCase):
@@ -397,11 +448,13 @@ class SoftTests(FieldCheckSetup, QevTestCase):
             "students.700.overrides.ConfirmSchoolOverride",
         )
 
-    def test_the_mailbox_warning_first_then_the_name_once_it_is_ticked(self):
+    def test_every_warning_about_the_box_the_mailboxs_first(self):
         answer("jordn.lee@example.test", "unknown")
         item = self.item("student", "jordn.lee@example.test", firstName="Jordan", lastName="Lee")
 
-        self.assertEqual(self.result(item)["box"]["warnings"][0]["code"], "email_invalid")
+        self.assertEqual(
+            [warning["code"] for warning in self.result(item)["box"]["warnings"]], ["email_invalid", "name_email_mismatch"],
+        )
         item["overrides"] = {"ConfirmEmailInvalidOverride": True}
         self.assertEqual(self.result(item)["box"], warned(
             "name_email_mismatch", MISMATCH, "students.0.email", "students.0.overrides.ConfirmNameEmailOverride",
@@ -431,11 +484,13 @@ class SoftTests(FieldCheckSetup, QevTestCase):
         answer("no.role@example.test", "unknown")
         item = self.item("guardian", "no.role@example.test", student=1, studentEmail="kid@example.test")
 
-        self.assertEqual(self.result(item)["box"], warned(
+        found = self.result(item)["box"]
+        self.assertEqual({**found, "warnings": found["warnings"][:1]}, warned(
             "guardian_email_invalid",
             "The guardian's email address couldn't be verified. Please check it, or confirm if this is correct.",
             "students.1.guardian.email", "students.1.overrides.ConfirmGuardianEmailInvalidOverride",
         ))
+        self.assertEqual([warning["code"] for warning in found["warnings"][1:]], ["guardian_email_has_account"])
         item["overrides"] = {"ConfirmGuardianEmailInvalidOverride": True}
         self.assertEqual(self.result(item)["box"]["warnings"][0]["code"], "guardian_email_has_account")
         item["overrides"]["ConfirmGuardianEmailHasAccountOverride"] = True
@@ -454,7 +509,8 @@ class SoftTests(FieldCheckSetup, QevTestCase):
         answer("jordn.ng@example.test", "unknown")
         item = self.item("mentor", "jordn.ng@example.test", firstName="Jordan", lastName="Ng")
 
-        self.assertEqual(self.result(item)["box"], warned(
+        found = self.result(item)["box"]
+        self.assertEqual({**found, "warnings": found["warnings"][:1]}, warned(
             "email_invalid", UNKNOWN_STUDENT, "mentor.email", "mentor.overrides.ConfirmEmailInvalidOverride",
         ))
         item["overrides"] = {"ConfirmEmailInvalidOverride": True}

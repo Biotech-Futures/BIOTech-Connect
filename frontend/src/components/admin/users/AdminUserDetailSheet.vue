@@ -13,6 +13,7 @@
       v-else-if="user"
       :user="user"
       :editable="showEdit"
+      :past-year="pastYear"
       @updated="(u) => emit('updated', u)"
     />
     <!-- No buttons below: its parts have their own Edit, and the x closes it. -->
@@ -34,6 +35,8 @@ const props = withDefaults(
     error?: string
     fallbackName?: string
     showEdit?: boolean
+    /** The earlier challenge year these details are of. */
+    pastYear?: number
   }>(),
   {
     loading: false,

@@ -7,8 +7,8 @@
         Completed tasks across current group memberships.
       </p>
       <div class="plan-progress__actions">
-        <RouterLink to="/admin/plan" class="btn btn-outline">Back to plan builder</RouterLink>
-        <button class="btn btn-primary" type="button" :disabled="loading" @click="loadProgress">
+        <RouterLink to="/admin/plan" class="btn btn-outline btn-outline--white">Back to plan builder</RouterLink>
+        <button class="btn btn-outline" type="button" :disabled="loading" @click="loadProgress">
           Refresh progress
         </button>
       </div>
@@ -21,162 +21,154 @@
     </div>
 
     <template v-if="progress">
-      <p v-if="!progress.tasks.length" class="plan-progress__empty">
-        No plan tasks yet. Add tasks in the plan builder to see progress.
-      </p>
-      <p v-else-if="!progress.groups.length" class="plan-progress__empty">
-        No groups in the {{ progress.year }} cohort yet.
-      </p>
-      <template v-else>
-        <!-- Cohort health first: how many groups need attention. -->
-        <section class="plan-progress__health" aria-label="Cohort health">
-          <p class="plan-progress__headline">
-            {{ behindCount }} of {{ groupSummaries.length }} groups have overdue tasks
-          </p>
-          <div class="plan-progress__split" aria-hidden="true">
-            <span class="plan-progress__split-ok" :style="{ width: `${onTrackPercent}%` }"></span>
-            <span class="plan-progress__split-behind" :style="{ width: `${100 - onTrackPercent}%` }"></span>
-          </div>
-          <ul class="plan-progress__key">
-            <li>
-              <span class="plan-progress__dot plan-progress__dot--ok"></span>
-              {{ groupSummaries.length - behindCount }} on track
-            </li>
-            <li>
-              <span class="plan-progress__dot plan-progress__dot--behind"></span>
-              {{ behindCount }} behind · {{ overdueTotal }} overdue
-              {{ overdueTotal === 1 ? 'task' : 'tasks' }} in total
-            </li>
-            <li>{{ cohortPercent }}% of all applicable tasks done</li>
-          </ul>
-        </section>
-
-        <div class="plan-progress__tabs" role="group" aria-label="View">
-          <button
-            type="button"
-            class="plan-progress__tab"
-            :class="{ 'plan-progress__tab--active': view === 'group' }"
-            :aria-pressed="view === 'group'"
-            @click="view = 'group'"
-          >
-            By group
-          </button>
-          <button
-            type="button"
-            class="plan-progress__tab"
-            :class="{ 'plan-progress__tab--active': view === 'task' }"
-            :aria-pressed="view === 'task'"
-            @click="view = 'task'"
-          >
-            By task
-          </button>
+      <!-- Cohort health first: how many groups need attention. -->
+      <section class="plan-progress__health" aria-label="Cohort health">
+        <p class="plan-progress__headline">
+          {{ headline }}
+        </p>
+        <div class="plan-progress__split" aria-hidden="true">
+          <span class="plan-progress__split-ok" :style="{ width: `${onTrackPercent}%` }"></span>
+          <span class="plan-progress__split-behind" :style="{ width: `${behindPercent}%` }"></span>
         </div>
+        <ul class="plan-progress__key">
+          <li>
+            <span class="plan-progress__dot plan-progress__dot--ok"></span>
+            {{ groupSummaries.length - behindCount }} on track
+          </li>
+          <li>
+            <span class="plan-progress__dot plan-progress__dot--behind"></span>
+            {{ behindCount }} behind · {{ overdueTotal }} overdue
+            {{ overdueTotal === 1 ? 'task' : 'tasks' }} in total
+          </li>
+          <li>{{ cohortPercent }}% of all applicable tasks done</li>
+        </ul>
+      </section>
 
-        <!-- By group: one row per group, behind first; open a row for its tasks. -->
-        <AppDataTable
-          v-if="view === 'group'"
-          key="groups"
-          :columns="groupColumns"
-          :rows="groupRows"
-          :search-columns="[groupNameColumn]"
-          :sort="{ key: '', direction: 'asc' }"
-          :selectable="false"
-          :loading="loading"
-          row-key="id"
-          search-placeholder="Filter by group name"
-          empty-message="No groups match."
+      <div class="tab-bar" role="group" aria-label="View">
+        <button
+          type="button"
+          class="tab-pill"
+          :class="{ active: view === 'group' }"
+          :aria-pressed="view === 'group'"
+          @click="view = 'group'"
         >
-          <template #filters>
-            <div class="plan-progress__segments" role="group" aria-label="Show">
-              <button
-                v-for="option in filterOptions"
-                :key="option.id"
-                type="button"
-                class="plan-progress__segment"
-                :class="{ 'plan-progress__segment--active': filter === option.id }"
-                :aria-pressed="filter === option.id"
-                @click="filter = option.id"
-              >
-                {{ option.label }}
-              </button>
-            </div>
-          </template>
-          <template #stats>Groups needing attention are listed first</template>
-          <template #cell-status="{ row }">
-            <span class="plan-progress__status" :class="`plan-progress__status--${toGroup(row).tone}`">
-              <span class="plan-progress__dot" :class="`plan-progress__dot--${toGroup(row).tone}`"></span>
-              {{ toGroup(row).status }}
-            </span>
-          </template>
-          <template #cell-progress="{ row }">
-            <span class="plan-progress__progress">
-              <span class="plan-progress__bar" aria-hidden="true">
-                <span :style="{ width: `${toGroup(row).percent}%` }"></span>
-              </span>
-              <span class="plan-progress__count">
-                {{ toGroup(row).done }} of {{ toGroup(row).applicable }} tasks
-              </span>
-            </span>
-          </template>
-          <template #cell-hint="{ row }">
-            <span class="plan-progress__muted">{{ toGroup(row).hint }}</span>
-          </template>
-          <template #row-detail="{ row }">
-            <div class="plan-progress__detail">
-              <div v-for="stage in detailStages(toGroup(row))" :key="stage.id" class="plan-progress__detail-stage">
-                <p class="plan-progress__detail-title">{{ stage.name }}</p>
-                <ul>
-                  <li v-for="item in stage.items" :key="item.id" :class="`plan-progress__item--${item.state}`">
-                    <i :class="stateIcon[item.state]" :aria-label="stateLabel[item.state]" role="img"></i>
-                    <span class="plan-progress__item-name">{{ item.name }}</span>
-                    <span class="plan-progress__item-meta">{{ item.meta }}</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          </template>
-        </AppDataTable>
+          By group
+        </button>
+        <button
+          type="button"
+          class="tab-pill"
+          :class="{ active: view === 'task' }"
+          :aria-pressed="view === 'task'"
+          @click="view = 'task'"
+        >
+          By task
+        </button>
+      </div>
 
-        <!-- By task: each task once, with how many groups have done it. -->
-        <AppDataTable
-          v-else
-          key="tasks"
-          :columns="taskColumns"
-          :rows="taskRows"
-          :search-columns="[taskNameColumn]"
-          :sort="{ key: '', direction: 'asc' }"
-          :selectable="false"
-          :loading="loading"
-          two-line-rows
-          row-key="id"
-          search-placeholder="Filter by task name"
-          empty-message="No tasks match."
-        >
-          <template #stats>{{ progress.tasks.length }} tasks</template>
-          <template #cell-name="{ row }">
-            <span class="plan-progress__task">
-              <strong>{{ row.name }}</strong>
-              <span class="plan-progress__muted">
-                <i class="fas" :class="row.shared ? 'fa-users' : 'fa-user'" aria-hidden="true"></i>
-                {{ row.who }}
-              </span>
+      <!-- By group: one row per group, behind first; open a row for its tasks. -->
+      <AppDataTable
+        v-if="view === 'group'"
+        key="groups"
+        :columns="groupColumns"
+        :rows="groupRows"
+        :search-columns="[groupNameColumn]"
+        :sort="{ key: '', direction: 'asc' }"
+        :selectable="false"
+        :loading="loading"
+        row-key="id"
+        search-placeholder="Filter by group name"
+        :empty-message="progress.groups.length ? 'No groups match.' : 'No groups yet.'"
+      >
+        <template #filters>
+          <div class="plan-progress__segments" role="group" aria-label="Show">
+            <button
+              v-for="option in filterOptions"
+              :key="option.id"
+              type="button"
+              class="plan-progress__segment"
+              :class="{ 'plan-progress__segment--active': filter === option.id }"
+              :aria-pressed="filter === option.id"
+              @click="filter = option.id"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </template>
+        <template #stats>Groups needing attention are listed first</template>
+        <template #cell-status="{ row }">
+          <span class="plan-progress__status" :class="`plan-progress__status--${toGroup(row).tone}`">
+            <span class="plan-progress__dot" :class="`plan-progress__dot--${toGroup(row).tone}`"></span>
+            {{ toGroup(row).status }}
+          </span>
+        </template>
+        <template #cell-progress="{ row }">
+          <span class="plan-progress__progress">
+            <span class="plan-progress__bar" aria-hidden="true">
+              <span :style="{ width: `${toGroup(row).percent}%` }"></span>
             </span>
-          </template>
-          <template #cell-done="{ row }">
-            <span class="plan-progress__progress">
-              <span class="plan-progress__bar" aria-hidden="true">
-                <span :style="{ width: `${row.percent}%` }"></span>
-              </span>
-              <span class="plan-progress__count">{{ row.done }} of {{ row.applicable }} groups</span>
+            <span class="plan-progress__count">
+              {{ toGroup(row).done }} of {{ toGroup(row).applicable }} tasks
             </span>
-          </template>
-          <template #cell-overdue="{ row }">
-            <span :class="row.overdue ? 'plan-progress__late' : 'plan-progress__muted'">
-              {{ row.overdueText }}
+          </span>
+        </template>
+        <template #cell-hint="{ row }">
+          <span class="plan-progress__muted">{{ toGroup(row).hint }}</span>
+        </template>
+        <template #row-detail="{ row }">
+          <div class="plan-progress__detail">
+            <div v-for="stage in detailStages(toGroup(row))" :key="stage.id" class="plan-progress__detail-stage">
+              <p class="plan-progress__detail-title">{{ stage.name }}</p>
+              <ul>
+                <li v-for="item in stage.items" :key="item.id" :class="`plan-progress__item--${item.state}`">
+                  <i :class="stateIcon[item.state]" :aria-label="stateLabel[item.state]" role="img"></i>
+                  <span class="plan-progress__item-name">{{ item.name }}</span>
+                  <span class="plan-progress__item-meta">{{ item.meta }}</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </template>
+      </AppDataTable>
+
+      <!-- By task: each task once, with how many groups have done it. -->
+      <AppDataTable
+        v-else
+        key="tasks"
+        :columns="taskColumns"
+        :rows="taskRows"
+        :search-columns="[taskNameColumn]"
+        :sort="{ key: '', direction: 'asc' }"
+        :selectable="false"
+        :loading="loading"
+        two-line-rows
+        row-key="id"
+        search-placeholder="Filter by task name"
+        :empty-message="progress.tasks.length ? 'No tasks match.' : 'No plan tasks yet.'"
+      >
+        <template #stats>{{ progress.tasks.length }} tasks</template>
+        <template #cell-name="{ row }">
+          <span class="plan-progress__task">
+            <strong>{{ row.name }}</strong>
+            <span class="plan-progress__muted">
+              <i class="fas" :class="row.shared ? 'fa-users' : 'fa-user'" aria-hidden="true"></i>
+              {{ row.who }}
             </span>
-          </template>
-        </AppDataTable>
-      </template>
+          </span>
+        </template>
+        <template #cell-done="{ row }">
+          <span class="plan-progress__progress">
+            <span class="plan-progress__bar" aria-hidden="true">
+              <span :style="{ width: `${row.percent}%` }"></span>
+            </span>
+            <span class="plan-progress__count">{{ row.done }} of {{ row.applicable }} groups</span>
+          </span>
+        </template>
+        <template #cell-overdue="{ row }">
+          <span :class="row.overdue ? 'plan-progress__late' : 'plan-progress__muted'">
+            {{ row.overdueText }}
+          </span>
+        </template>
+      </AppDataTable>
     </template>
   </div>
 </template>
@@ -276,7 +268,7 @@ const groupSummaries = computed<GroupSummary[]>(() =>
     } else if (!applicable) {
       status = 'Nothing to tick'
       tone = 'idle'
-      hint = 'No current members in these tasks’ audiences'
+      hint = tasks.length ? 'No current members in these tasks’ audiences' : 'No plan tasks yet'
     } else if (done === applicable) {
       status = 'All done'
     }
@@ -304,6 +296,12 @@ const onTrackPercent = computed(() =>
     ? Math.round(((groupSummaries.value.length - behindCount.value) / groupSummaries.value.length) * 100)
     : 0,
 )
+const behindPercent = computed(() => (groupSummaries.value.length ? 100 - onTrackPercent.value : 0))
+const headline = computed(() => {
+  if (!progress.value?.tasks.length) return 'No plan tasks yet. Add tasks in the plan builder to see progress.'
+  if (!groupSummaries.value.length) return `No groups in the ${progress.value.year} cohort yet.`
+  return `${behindCount.value} of ${groupSummaries.value.length} groups have overdue tasks`
+})
 const cohortPercent = computed(() => {
   const applicable = groupSummaries.value.reduce((sum, g) => sum + g.applicable, 0)
   const done = groupSummaries.value.reduce((sum, g) => sum + g.done, 0)
@@ -428,8 +426,14 @@ onBeforeUnmount(() => requestId++)
 .plan-progress__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 0.75rem;
   margin-top: 1rem;
+}
+/* A button's, so the link is as tall as one. */
+.plan-progress__actions .btn {
+  line-height: normal;
 }
 .plan-progress__health {
   display: flex;
@@ -489,28 +493,6 @@ onBeforeUnmount(() => requestId++)
 }
 .plan-progress__dot--idle {
   background: var(--border-light);
-}
-.plan-progress__tabs {
-  display: flex;
-  gap: 0.25rem;
-  margin-bottom: 1rem;
-  border-bottom: 1px solid var(--border-light);
-}
-.plan-progress__tab {
-  min-height: 44px;
-  padding: 0 1rem;
-  margin-bottom: -1px;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.plan-progress__tab--active {
-  color: var(--dark-green);
-  border-bottom-color: var(--dark-green);
 }
 .plan-progress__segments {
   display: flex;
@@ -637,12 +619,6 @@ onBeforeUnmount(() => requestId++)
 .plan-progress__late {
   color: var(--danger);
   font-weight: 600;
-}
-.plan-progress__empty {
-  padding: 1.5rem;
-  background: var(--white);
-  border: 1px solid var(--border-light);
-  border-radius: 0.5rem;
 }
 .plan-progress__error {
   color: var(--danger);

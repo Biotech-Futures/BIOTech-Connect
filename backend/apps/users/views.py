@@ -79,7 +79,8 @@ logger = logging.getLogger(__name__)
 # Mirrors the per-IP throttle pattern in apps/services/views.py so anonymous
 # registration cannot be used to enumerate the user table or to script bulk
 # StudentProfile creation. Tuned generously since real registrations are slow.
-REGISTRATION_PER_IP_LIMIT = 10
+# A class registering at school shares one connection.
+REGISTRATION_PER_IP_LIMIT = 100
 REGISTRATION_WINDOW_SECONDS = 900  # 15 min
 
 
@@ -992,13 +993,17 @@ def _registration_groups(user_ids) -> dict:
     """Each student's group from registering, by user id, while it's still
     there: where My Groups puts them back when they return to its Waiting
     Area. Students who registered without one aren't in it."""
-    return dict(
-        RegistrationStudent.objects.filter(
-            student_id__in=user_ids,
-            submission__group__isnull=False,
-            submission__group__deleted_at__isnull=True,
-        ).values_list("student_id", "submission__group_id")
+    from django.db.models.functions import Coalesce
+
+    registered = dict(
+        RegistrationStudent.objects.annotate(registered_group=Coalesce("group_id", "submission__group_id"))
+        .filter(student_id__in=user_ids, registered_group__isnull=False)
+        .values_list("student_id", "registered_group")
     )
+    there = set(
+        Groups.objects.filter(pk__in=registered.values(), deleted_at__isnull=True).values_list("pk", flat=True)
+    )
+    return {user_id: group_id for user_id, group_id in registered.items() if group_id in there}
 
 
 def _supervised_student_row(profile):
@@ -1059,10 +1064,8 @@ def _own_guardian_profile(user):
 
 def save_own_guardian(user, data) -> None:
     """A student gives their own parent/guardian (``data``: first_name,
-    last_name, email), as MeGuardianView and the Set password page a
-    registration email links to (registration_password) take it: checked,
-    saved, and the guardian emailed the consent form. Raises what the view
-    answers with."""
+    last_name, email), as MeGuardianView takes it: checked, saved, and the
+    guardian emailed the consent form. Raises what the view answers with."""
     serializer = StudentGuardianUpdateSerializer(data=data, context={"user": user})
     serializer.is_valid(raise_exception=True)
     first_name = serializer.validated_data["first_name"]
@@ -1113,6 +1116,22 @@ def save_own_guardian(user, data) -> None:
     email_new_guardian(profile)
 
 
+class MePronounsView(APIView):
+    """POST ``{pronouns, pronounsOther?}``: someone whose pronouns aren't on file
+    gives them, asked until they do (``apps.users.pronouns``).
+    Once they are, this changes nothing: they're changed on their profile."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from .pronouns import require_pronouns
+
+        fields = require_pronouns(request.user, request.data)
+        if fields:
+            request.user.save(update_fields=fields)
+        return Response(MeSerializer(request.user).data)
+
+
 class MeGuardianView(APIView):
     """A student updates the parent/guardian on their own profile.
 
@@ -1134,14 +1153,15 @@ class MeGuardianView(APIView):
         return _own_guardian_profile(request.user)
 
     def _response(self, request):
-        return Response(UserSerializer(request.user).data)
+        # As /users/me/ answers: what else they're asked for stays known.
+        return Response(MeSerializer(request.user).data)
 
-    @extend_schema(request=StudentGuardianUpdateSerializer, responses={200: UserSerializer})
+    @extend_schema(request=StudentGuardianUpdateSerializer, responses={200: MeSerializer})
     def put(self, request):
         save_own_guardian(request.user, request.data)
         return self._response(request)
 
-    @extend_schema(request=None, responses={200: UserSerializer})
+    @extend_schema(request=None, responses={200: MeSerializer})
     @transaction.atomic
     def delete(self, request):
         profile = self._profile(request)

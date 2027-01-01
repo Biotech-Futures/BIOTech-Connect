@@ -5,6 +5,7 @@ in grading, where they began."""
 import uuid
 
 from django.conf import settings
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 
 
@@ -124,6 +125,25 @@ class ChallengeYear(models.Model):
 
     def __str__(self):
         return f"Challenge year {self.year}"
+
+
+class ChallengeYearMember(models.Model):
+    """A student, mentor or supervisor of a challenge year that's over, noted
+    by Start new year as it deactivates them: their account may come back for
+    a later year, and an admin can still see who was in this one."""
+
+    year = models.PositiveSmallIntegerField()
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="challenge_years")
+    # Their details as the year ended, as Admin > Users shows them: registering
+    # again replaces the account's own (``apps.admin.services.past_users``).
+    details = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)
+
+    class Meta:
+        db_table = "challenge_year_member"
+        constraints = [models.UniqueConstraint(fields=["year", "user"], name="challenge_year_member_once")]
+
+    def __str__(self):
+        return f"{self.user_id} in {self.year}"
 
 
 class SupervisorPagesSetting(SingletonModel):

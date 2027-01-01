@@ -1,3 +1,4 @@
+import type { PronounAnswer } from '@/utils/pronouns'
 export const REGISTRATION_JOURNEYS = [
   'student_individual',
   'student_team',
@@ -25,6 +26,8 @@ export const INTEREST_CATEGORIES = [
 
 // Upload student details's columns, in this order (see parseRegistrationCsv).
 export const CSV_HEADERS = [
+  'group',
+  'group_interests',
   'first_name',
   'last_name',
   'email',
@@ -39,7 +42,14 @@ export const CSV_HEADERS = [
 ] as const
 
 
+// The columns templates had before groups: still taken, with no
+// one in a group.
+const OLD_CSV_HEADERS = CSV_HEADERS.filter((header) => !['group', 'group_interests'].includes(header))
+
 export const MAX_CSV_ROWS = 1000
+// How many students share a value in Group, as Register a student group takes.
+const CSV_GROUP_MIN = 2
+const CSV_GROUP_MAX = 5
 
 // As the server words it (GUARDIAN_TOGETHER in backend/apps/users/serializers.py).
 export const GUARDIAN_TOGETHER = "Enter the guardian's first name, surname and email together."
@@ -52,6 +62,8 @@ export type CsvCategory = 'valid' | 'review-required' | 'invalid'
 // supervisors filling it in. An upload may also use the names templates had
 // before (first_name), in any case (see parseRegistrationCsv).
 export const CSV_HEADER_LABELS: Record<CsvHeader, string> = {
+  group: 'Group',
+  group_interests: "Group's Area(s) of Interest",
   first_name: 'First Name',
   last_name: 'Last Name',
   email: 'Email',
@@ -74,7 +86,25 @@ export interface GuardianDetails {
   relationshipOther: string
 }
 
-export interface StudentDetails {
+export interface PhotoMetadata {
+  name: string
+  type: string
+  size: number
+}
+
+/** Asked of anyone registering themselves: their pronouns, and a photo if
+ *  they like. */
+export interface AboutYou extends PronounAnswer {
+  profilePhoto: PhotoMetadata | null
+}
+
+const createAboutYou = (): AboutYou => ({
+  pronouns: '',
+  pronounsOther: '',
+  profilePhoto: null,
+})
+
+export interface StudentDetails extends AboutYou {
   firstName: string
   lastName: string
   email: string
@@ -117,9 +147,8 @@ export interface StudentTeamForm {
 export interface SupervisorIndividualForm {
   student: StudentDetails
   groupingPreference: '' | 'school_only' | 'cross_school'
-  /** Students added with Add student: with ``student``, registered as one
-   *  group (sent as a supervisor's group). */
-  extraStudents: StudentDetails[]
+  /** The group to put them in (Assign to Group), by its id; '' for none. */
+  groupId: string
 }
 
 export interface SupervisorGroupForm {
@@ -148,7 +177,7 @@ export interface SupervisorCsvForm {
   excludedRowNumbers: number[]
 }
 
-export interface MentorForm {
+export interface MentorForm extends AboutYou {
   firstName: string
   lastName: string
   email: string
@@ -287,7 +316,7 @@ export const wwccFor = (state: string): WorkingWithChildrenCheck => {
 }
 
 /** A supervisor registering themselves: who they are and their school. */
-export interface SupervisorForm {
+export interface SupervisorForm extends AboutYou {
   firstName: string
   lastName: string
   email: string
@@ -344,12 +373,14 @@ export const createStudent = (options: { deferGuardian?: boolean } = {}): Studen
   country: '',
   state: '',
   interests: [],
+  ...createAboutYou(),
   guardianDeferred: Boolean(options.deferGuardian),
   guardian: createGuardian(),
 })
 
-/** A group member left empty (their country aside, which starts filled in):
- *  not asked for, nor registered. Any of it given, all of it is asked for. */
+/** A group member left empty (their country and interests aside, which come
+ *  from the group's): not asked for, nor registered. Any of it given, all of
+ *  it is asked for. */
 export const isBlankStudent = (student: StudentDetails) =>
   ![
     student.firstName,
@@ -361,8 +392,7 @@ export const isBlankStudent = (student: StudentDetails) =>
     student.guardian.firstName,
     student.guardian.lastName,
     student.guardian.email,
-  ].some((value) => value.trim()) &&
-  !student.interests.length
+  ].some((value) => value.trim())
 
 /** Whether any of a nominated supervisor's details were given. */
 export const hasSupervisor = (supervisor: SupervisorDetails) =>
@@ -413,7 +443,7 @@ export const createRegistrationForms = (): RegistrationForms => ({
   supervisorIndividual: {
     student: createStudent({ deferGuardian: true }),
     groupingPreference: '',
-    extraStudents: [],
+    groupId: '',
   },
   supervisorGroup: {
     students: [createStudent({ deferGuardian: true }), createStudent({ deferGuardian: true })],
@@ -446,6 +476,7 @@ export const createRegistrationForms = (): RegistrationForms => ({
     languages: [],
     languagesOther: '',
     signature: '',
+    ...createAboutYou(),
   },
   supervisor: {
     firstName: '',
@@ -455,6 +486,7 @@ export const createRegistrationForms = (): RegistrationForms => ({
     relationship: '',
     country: '',
     state: '',
+    ...createAboutYou(),
   },
 })
 
@@ -508,13 +540,77 @@ const parseCsvMatrix = (text: string) => {
   return rows.filter(({ cells }) => cells.some((cell) => cell.trim()))
 }
 
+/** Rows with the same value in Group are one group: capitals and spaces aside. */
+export const csvGroupKey = (group: string) => group.trim().toLowerCase().replace(/\s+/g, ' ')
+
+// A group's areas as the options name them, each once, in the options' order:
+// the same areas compare the same, however they were typed.
+const csvAreas = (value: string) => {
+  const areas = new Set(parseRegistrationInterests(value).map((interest) => interestOption(interest) ?? interest))
+  const listed = INTEREST_CATEGORIES.filter((interest) => areas.has(interest))
+  return [...listed, ...[...areas].filter((interest) => !(listed as string[]).includes(interest))]
+}
+
+const unknownAreas = (value: string) =>
+  parseRegistrationInterests(value).filter((interest) => !interestOption(interest))
+
+export interface CsvGroup {
+  /** As it's first typed: for the supervisor only. The group gets a BTF name. */
+  label: string
+  interests: string[]
+  /** Its rows' places among those given. */
+  rows: number[]
+}
+
+/** The groups in these rows, in the order they first appear. */
+export const csvGroups = (rows: Pick<CsvRow, 'values'>[]): CsvGroup[] => {
+  const groups = new Map<string, CsvGroup>()
+  rows.forEach(({ values }, index) => {
+    const key = csvGroupKey(values.group || '')
+    if (!key) return
+    const group = groups.get(key)
+    if (group) group.rows.push(index)
+    else groups.set(key, { label: values.group.trim(), interests: csvAreas(values.group_interests || ''), rows: [index] })
+  })
+  return [...groups.values()]
+}
+
+// What's wrong with each group, by its key: its size, then its areas. Each of
+// its rows says so, whichever one is changed to put it right.
+const csvGroupErrors = (rows: CsvRow[]) => {
+  const errors = new Map<string, Partial<Record<CsvHeader, string>>>()
+  for (const { label, rows: places } of csvGroups(rows)) {
+    const members = places.map((place) => rows[place]!.values)
+    const found: Partial<Record<CsvHeader, string>> = {}
+    if (/^btf\s*\d+$/i.test(label)) {
+      found.group = `${label} looks like an existing group. This only makes new groups, so use another name.`
+    } else if (members.length < CSV_GROUP_MIN || members.length > CSV_GROUP_MAX) {
+      found.group = `${label} has ${members.length} student${members.length === 1 ? '' : 's'}. A group needs ${CSV_GROUP_MIN} to ${CSV_GROUP_MAX}.`
+    }
+    const areas = new Set(members.map((values) => csvAreas(values.group_interests || '').join('|')))
+    if (areas.size > 1) found.group_interests = `Everyone in ${label} needs the same Group's Area(s) of Interest.`
+    else if (areas.has('')) found.group_interests = `Enter Group's Area(s) of Interest for ${label}.`
+    errors.set(csvGroupKey(label), found)
+  }
+  return errors
+}
+
 const csvRowCategory = (
   values: Record<CsvHeader, string>,
   duplicateEmail: boolean,
   guardianIsStudent: boolean,
+  groupErrors: Partial<Record<CsvHeader, string>> = {},
 ): Pick<CsvRow, 'category' | 'issues' | 'fieldErrors'> => {
-  const fieldErrors: Partial<Record<CsvHeader, string>> = {}
+  const fieldErrors: Partial<Record<CsvHeader, string>> = { ...groupErrors }
   const reviewIssues: string[] = []
+
+  // In a group, it's the group's areas they get; on their own, their own.
+  if (values.group) {
+    const unknown = unknownAreas(values.group_interests)
+    if (unknown.length) fieldErrors.group_interests = `Not an Area(s) of Interest option: ${unknown.join(', ')}.`
+  } else if (values.group_interests) {
+    fieldErrors.group = 'Enter a group, or use Area(s) of Interest for a student on their own.'
+  }
 
   const required: Array<[CsvHeader, string]> = [
     ['first_name', 'First name is required.'],
@@ -547,9 +643,7 @@ const csvRowCategory = (
     fieldErrors.guardian_email = 'A student in this import cannot be listed as a guardian.'
 
   // Optional, but each one of the Areas of Interest options.
-  const unknownInterests = parseRegistrationInterests(values.interests).filter(
-    (interest) => !interestOption(interest),
-  )
+  const unknownInterests = values.group ? [] : unknownAreas(values.interests)
   if (unknownInterests.length) {
     fieldErrors.interests = `Not an Area(s) of Interest option: ${unknownInterests.join(', ')}.`
   }
@@ -589,15 +683,21 @@ export const revalidateRegistrationCsvRows = (
     const email = (row.values.email || '').trim().toLowerCase()
     if (email) emailCounts.set(email, (emailCounts.get(email) || 0) + 1)
   }
+  // An excluded row isn't in its group: the rest are counted without it.
+  const groupErrors = csvGroupErrors(rows.filter((row) => !excluded.has(row.rowNumber)))
   return rows.map((row) => {
     const normalized = { ...row.values }
     for (const header of CSV_HEADERS) normalized[header] = (normalized[header] || '').trim()
+    // In a group, the group's areas are theirs: their own are left blank.
+    const values = normalized.group && row.values.interests ? { ...row.values, interests: '' } : row.values
     return {
       ...row,
+      values,
       ...csvRowCategory(
         normalized,
         !excluded.has(row.rowNumber) && (emailCounts.get(normalized.email.toLowerCase()) || 0) > 1,
         emailCounts.has(normalized.guardian_email.toLowerCase()),
+        excluded.has(row.rowNumber) ? {} : groupErrors.get(csvGroupKey(normalized.group)),
       ),
     }
   })
@@ -622,8 +722,11 @@ export const parseRegistrationCsv = (text: string): CsvParseResult => {
 
   // The template's headers, in its order: its name for each (or the old one),
   // in any case, spaces or underscores alike. Columns after them are ignored.
+  // An older template's, which start at First Name, are taken too.
   const headers = matrix[0].cells.map((header) => header.trim())
-  const errors = CSV_HEADERS.flatMap((header, index) =>
+  const older = headerMatches(headers[0] ?? '', OLD_CSV_HEADERS[0]!)
+  const columns: readonly CsvHeader[] = older ? OLD_CSV_HEADERS : CSV_HEADERS
+  const errors = columns.flatMap((header, index) =>
     headerMatches(headers[index] ?? '', header)
       ? []
       : [
@@ -637,7 +740,7 @@ export const parseRegistrationCsv = (text: string): CsvParseResult => {
     .map(({ cells, rowNumber }) => ({
       rowNumber,
       values: Object.fromEntries(
-        CSV_HEADERS.map((header, index) => [header, (cells[index] || '').trim()]),
+        CSV_HEADERS.map((header) => [header, (cells[columns.indexOf(header)] || '').trim()]),
       ) as Record<CsvHeader, string>,
       category: 'valid' as const,
       issues: [],
@@ -645,7 +748,7 @@ export const parseRegistrationCsv = (text: string): CsvParseResult => {
     // A row with something only in the ignored columns is ignored too.
     .filter(({ values }) => Object.values(values).some(Boolean))
 
-  // The template's example row, if it's still there: never registered.
+  // The template's example rows, if they're still there: never registered.
   const examples = rows.filter(isTemplateExample).map(({ rowNumber }) => rowNumber)
   const students = rows.filter((row) => !isTemplateExample(row))
   return {
@@ -654,7 +757,7 @@ export const parseRegistrationCsv = (text: string): CsvParseResult => {
       ? []
       : [
           examples.length
-            ? "The file only has the template's example row. Add a row for each student."
+            ? "The file only has the template's example rows. Add a row for each student."
             : 'The CSV has a header row but no student rows.',
         ],
     examples,
@@ -662,7 +765,8 @@ export const parseRegistrationCsv = (text: string): CsvParseResult => {
 }
 
 // A header compared loosely: "First Name", "first name" and "first_name" alike.
-const headerKey = (text: string) => text.trim().toLowerCase().replace(/[\s_]+/g, ' ')
+// Word and Excel may curl the apostrophe in "Group's".
+const headerKey = (text: string) => text.trim().toLowerCase().replace(/[\s_]+/g, ' ').replace(/[‘’]/g, "'")
 
 const headerMatches = (typed: string, header: CsvHeader) =>
   [CSV_HEADER_LABELS[header], header].some((name) => headerKey(name) === headerKey(typed))
@@ -670,36 +774,52 @@ const headerMatches = (typed: string, header: CsvHeader) =>
 export const registrationCsvTemplate = (): string =>
   `${CSV_HEADERS.map((header) => CSV_HEADER_LABELS[header]).join(',')}\r\n`
 
-/** The template's example row, to show how each column is filled in. Its
- *  addresses are on the reserved .invalid domain, so it's nobody's: uploaded
- *  back, it's left out (isTemplateExample), never registered. */
-export const CSV_EXAMPLE_ROW: Record<CsvHeader, string> = {
-  first_name: 'Alex',
+const exampleStudent = (firstName: string, columns: Partial<Record<CsvHeader, string>>): Record<CsvHeader, string> => ({
+  group: '',
+  group_interests: '',
+  first_name: firstName,
   last_name: 'Example',
-  email: 'alex.example@school.invalid',
+  email: `${firstName.toLowerCase()}.example@school.invalid`,
   school: 'Example High School',
   year_level: '10',
   country: 'Australia',
   state: 'NSW',
-  interests: 'Biomedical Innovations, AI & Robotics and Smart Systems',
-  guardian_first_name: 'Pat',
-  guardian_last_name: 'Example',
-  guardian_email: 'pat.example@family.invalid',
-}
+  interests: '',
+  guardian_first_name: '',
+  guardian_last_name: '',
+  guardian_email: '',
+  ...columns,
+})
+const EXAMPLE_GROUP = { group: 'Team A', group_interests: 'Biomedical Innovations, AI & Robotics and Smart Systems' }
 
-/** Beside the example row in the template (a column uploads ignore). */
+/** The template's example rows, to show how each column is filled in: two
+ *  students in a group, and one on their own. Their addresses are on the
+ *  reserved .invalid domain, so they're nobody's: uploaded back, they're left
+ *  out (isTemplateExample), never registered. */
+export const CSV_EXAMPLE_ROWS: Record<CsvHeader, string>[] = [
+  exampleStudent('Alex', {
+    ...EXAMPLE_GROUP,
+    guardian_first_name: 'Pat',
+    guardian_last_name: 'Example',
+    guardian_email: 'pat.example@family.invalid',
+  }),
+  exampleStudent('Sam', EXAMPLE_GROUP),
+  exampleStudent('Jo', { interests: 'Space & Astrobiology' }),
+]
+
+/** Beside each example row in the template (a column uploads ignore). */
 export const CSV_EXAMPLE_NOTE =
   "Example only: this row won't be registered. Add your students below it, or type over it."
 
-/** The template: its header row, and its example row. */
+/** The template: its header row, and its example rows. */
 export const registrationTemplateRows = () => ({
   header: CSV_HEADERS.map((header) => CSV_HEADER_LABELS[header]),
-  example: CSV_HEADERS.map((header) => CSV_EXAMPLE_ROW[header]),
+  examples: CSV_EXAMPLE_ROWS.map((row) => CSV_HEADERS.map((header) => row[header])),
 })
 
-/** The template's own example row, uploaded back (its student's address). */
+/** One of the template's own example rows, uploaded back (its student's address). */
 export const isTemplateExample = (row: Pick<CsvRow, 'values'>) =>
-  row.values.email.trim().toLowerCase() === CSV_EXAMPLE_ROW.email
+  CSV_EXAMPLE_ROWS.some(({ email }) => email === row.values.email.trim().toLowerCase())
 
 const normalizedEmail = (value: string) => value.trim().toLowerCase()
 
@@ -720,12 +840,7 @@ const studentEmailsForJourney = (
     ]
   }
   if (journey === 'supervisor_individual') {
-    const extra = forms.supervisorIndividual.extraStudents
-    if (!extra.length) return [{ label: 'Student', email: forms.supervisorIndividual.student.email }]
-    return [forms.supervisorIndividual.student, ...extra].map((student, index) => ({
-      label: `Student ${index + 1}`,
-      email: student.email,
-    }))
+    return [{ label: 'Student', email: forms.supervisorIndividual.student.email }]
   }
   if (journey === 'supervisor_group') {
     return forms.supervisorGroup.students.map((student, index) => ({
@@ -762,13 +877,7 @@ const adultEmailsForJourney = (
     ]
   }
   if (journey === 'supervisor_individual') {
-    const extra = forms.supervisorIndividual.extraStudents
-    if (!extra.length)
-      return [{ label: 'Guardian', email: forms.supervisorIndividual.student.guardian.email }]
-    return [forms.supervisorIndividual.student, ...extra].map((student, index) => ({
-      label: `Student ${index + 1} guardian`,
-      email: student.guardian.email,
-    }))
+    return [{ label: 'Guardian', email: forms.supervisorIndividual.student.guardian.email }]
   }
   if (journey === 'supervisor_group') {
     return forms.supervisorGroup.students.map((student, index) => ({

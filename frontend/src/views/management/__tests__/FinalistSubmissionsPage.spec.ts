@@ -66,7 +66,7 @@ describe('the closing time card', () => {
     const card = wrapper.find('.finalist-close')
     expect(card.find('.card-title').text()).toBe('Finalist Submissions')
     // Its subheading, as the other Symposium pages have one.
-    expect(card.find('.finalist-presentation__section-title').text()).toBe('Close Submissions')
+    expect(card.find('.finalist-presentation__section-title').text()).toBe('Finalist Submissions Deadline')
     expect(card.text()).toContain('No closing time set - finalist teams can keep submitting.')
     // Then the slides each team has handed in, below it.
     expect(wrapper.findAll('section.card').map((section) => section.find('h3').text())).toEqual([

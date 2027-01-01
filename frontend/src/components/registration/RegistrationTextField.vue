@@ -40,11 +40,15 @@
       :aria-describedby="describedBy"
       :required="required"
       :disabled="disabled"
-      :clearable="optional && !required"
+      :clearable="clearable || (optional && !required)"
       @update:model-value="(value) => $emit('update:modelValue', String(value ?? ''))"
     />
     <!-- With suggestions, they drop down under it as the site's lists do. -->
-    <span v-else class="registration-field__control">
+    <span
+      v-else
+      class="registration-field__control"
+      :class="{ 'registration-field__control--beside': $slots.beside }"
+    >
       <input
         :id="id"
         class="app-input"
@@ -64,7 +68,7 @@
         :required="required"
         :disabled="disabled"
         :readonly="readonly"
-        :inputmode="digits ? 'numeric' : undefined"
+        :inputmode="digits ? 'numeric' : inputmode"
         :maxlength="digits ? undefined : maxLength"
         :min="min"
         :max="max"
@@ -91,6 +95,8 @@
           {{ suggestion }}
         </li>
       </ul>
+      <!-- Right of the box: a button for it (pasting a code). -->
+      <slot name="beside" />
     </span>
     <span v-if="hint" :id="`${id}-hint`" class="registration-field__hint">{{ hint }}</span>
     <span
@@ -101,14 +107,17 @@
     >
       {{ wordCount }} / {{ maxWords }} words
     </span>
-    <span v-if="error" :id="`${id}-error`" class="registration-field__error">{{ error }}</span>
+    <!-- Its slot for an error with more than text in it (a link). -->
+    <span v-if="error" :id="`${id}-error`" class="registration-field__error">
+      <slot name="error">{{ error }}</slot>
+    </span>
   </label>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, useSlots } from 'vue'
 
-import AppSelect from '@/components/AppSelect.vue'
+import AppSelect, { type AppSelectOption } from '@/components/AppSelect.vue'
 import { countWords } from '@/registration/registration'
 import { keptDigits, refuseNonDigitKey, refuseNonDigitPaste } from '@/utils/digitsOnly'
 
@@ -119,6 +128,8 @@ const props = withDefaults(
     label: string
     type?: string
     autocomplete?: string
+    /** The keyboard a phone shows, for a text box (a code's digits). */
+    inputmode?: 'numeric'
     placeholder?: string
     /** Under the question, before the box. */
     description?: string
@@ -132,7 +143,9 @@ const props = withDefaults(
     wide?: boolean
     disabled?: boolean
     readonly?: boolean
-    options?: { value: string; label: string }[]
+    options?: AppSelectOption[]
+    /** A × that empties the dropdown's choice. */
+    clearable?: boolean
     /** A word limit, counted as it's typed. */
     maxWords?: number
     /** A number box, with its arrows, taking whole numbers alone (at most
@@ -147,6 +160,7 @@ const props = withDefaults(
   {
     type: 'text',
     autocomplete: undefined,
+    inputmode: undefined,
     placeholder: undefined,
     description: undefined,
     hint: undefined,
@@ -159,6 +173,7 @@ const props = withDefaults(
     disabled: false,
     readonly: false,
     options: undefined,
+    clearable: false,
     maxWords: undefined,
     digits: false,
     maxLength: undefined,
@@ -250,6 +265,12 @@ const wordCount = computed(() => countWords(props.modelValue))
 /* As wide as the shared box (app-input) in it, so its list is too. */
 .registration-field__control:has(> .app-input:not(.app-input--wide)) {
   max-width: var(--app-input-max-width);
+}
+
+.registration-field__control--beside {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 /* As the site's dropdown lists (AppSelect's). */

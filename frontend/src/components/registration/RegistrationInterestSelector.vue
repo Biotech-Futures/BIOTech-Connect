@@ -1,9 +1,9 @@
 <template>
-  <fieldset class="interest-selector" :aria-describedby="error ? `${id}-error` : undefined">
-    <legend>{{ label }} <span v-if="showRequired" class="required-mark" aria-hidden="true">*</span></legend>
+  <fieldset class="interest-selector" :disabled="disabled" :aria-describedby="error ? `${id}-error` : undefined">
+    <legend :class="{ 'sr-only': hideLabel }">{{ label }} <span v-if="showRequired" class="required-mark" aria-hidden="true">*</span></legend>
     <p v-if="description">{{ description }}</p>
     <div class="interest-selector__options">
-      <label v-for="interest in options ?? INTEREST_CATEGORIES" :key="interest">
+      <label v-for="interest in INTEREST_CATEGORIES" :key="interest">
         <input
           v-model="selection"
           type="checkbox"
@@ -11,12 +11,7 @@
           :value="interest"
           :aria-invalid="Boolean(error)"
         />
-        <span>
-          {{ interest }}
-          <small v-if="counts" class="interest-selector__count">
-            {{ counts[interest] ?? 0 }} of {{ total }}
-          </small>
-        </span>
+        <span>{{ interest }}</span>
       </label>
     </div>
     <span v-if="error" :id="`${id}-error`" class="interest-selector__error">{{ error }}</span>
@@ -33,24 +28,22 @@ const props = withDefaults(
     id: string
     modelValue: string[]
     label?: string
+    /** Under a heading of its own already: only screen readers get the label. */
+    hideLabel?: boolean
     description?: string
+    /** Shown, but not to change (a group's, for a student put in it). */
+    disabled?: boolean
     error?: string
     /** Whether its label has the * of a required field. */
     showRequired?: boolean
-    /** The areas in this order (all of them), else as listed. */
-    options?: readonly string[]
-    /** How many chose each area, shown "2 of 3" with ``total``. */
-    counts?: Record<string, number>
-    total?: number
   }>(),
   {
     label: 'Relevant interests',
+    hideLabel: false,
+    disabled: false,
     description: undefined,
     error: undefined,
     showRequired: true,
-    options: undefined,
-    counts: undefined,
-    total: 0,
   },
 )
 
@@ -119,13 +112,6 @@ input {
   height: 1.0625rem;
   margin-top: calc((0.85rem * 1.35 - 1.0625rem) / 2);
   accent-color: var(--registration-green);
-}
-
-.interest-selector__count {
-  margin-left: 4px;
-  color: var(--registration-muted);
-  font-size: 0.78rem;
-  white-space: nowrap;
 }
 
 input:focus-visible {

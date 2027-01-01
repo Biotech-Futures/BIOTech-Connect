@@ -20,6 +20,8 @@ from apps.plans.models import PlanStage, PlanTask, PlanTaskCompletion
 from apps.plans.visibility import current_plan_groups
 from apps.submissions.services import current_cohort
 
+from .past_years import archived_in, past_years
+
 NAME_MAX_LENGTH = PlanTask._meta.get_field("name").max_length
 LABEL_MAX_LENGTH = PlanTask._meta.get_field("resource_label").max_length
 URL_MAX_LENGTH = PlanTask._meta.get_field("resource_url").max_length
@@ -249,8 +251,10 @@ def _checked_stage_id_param(value):
 
 
 def list_plan_tasks(
-    *, page=None, limit=None, sort_by=None, sort_order=None, stage_id=None
+    *, page=None, limit=None, sort_by=None, sort_order=None, stage_id=None, year: int | None = None
 ) -> tuple[dict, int]:
+    """A page of the plan's tasks; with ``year``, of that earlier challenge
+    year's plan. ``past_years`` are the ones there are to look back at."""
     page, refusal = _checked_int_param(page, default=1)
     if refusal:
         return refusal, 400
@@ -269,7 +273,8 @@ def list_plan_tasks(
     if refusal:
         return refusal, 400
 
-    qs = PlanTask.objects.active().select_related("stage", "created_by")
+    tasks = PlanTask.objects.active() if year is None else archived_in(PlanTask, year)
+    qs = tasks.select_related("stage", "created_by")
     if stage_id is not None:
         qs = qs.filter(stage_id=stage_id)
     descending = sort_order == "desc"
@@ -302,6 +307,7 @@ def list_plan_tasks(
                 "page": page,
                 "limit": limit,
                 "has_more": has_more,
+                "past_years": past_years(PlanStage),
             },
         },
         200,

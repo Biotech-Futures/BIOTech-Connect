@@ -1,7 +1,8 @@
 {% extends "emails/base.html" %}
 {# The client's "Student - Group" registration email (sent from Power       #}
-{# Automate), in the shared layout. Sent to each student registered as a     #}
-{# team, and to a student joining a group by its code.                      #}
+{# Automate), in the shared layout. Sent to the student who registers a      #}
+{# group, and to one joining it by its code: both set their password as they  #}
+{# register. The teammates they add get registration_by_teammate.             #}
 
 {% block title %}{{ BRAND_NAME }}: Registration{% endblock %}
 
@@ -21,12 +22,9 @@
               <p style="margin:24px 0 0 0; color:#3d4b43; font-size:15px; line-height:1.65;">
                 This email serves as confirmation of registering for the {{ YEAR }} {{ BRAND_NAME }} Challenge as a team.
               </p>
-{% if GROUP_CODE %}
               <p style="margin:16px 0 0 0; color:#3d4b43; font-size:15px; line-height:1.65;">
                 Your group code is <strong style="color:#1a2e23;">{{ GROUP_CODE }}</strong>. Share it with
                 teammates who haven't registered yet, so they can join your group. It works until
                 registration closes.
               </p>
-{% endif %}
-{% if SET_PASSWORD_URL %}{% include "emails/_set_password_button.html" %}{% endif %}
 {% endblock %}

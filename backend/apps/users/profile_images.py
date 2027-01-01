@@ -50,12 +50,14 @@ def validate_profile_image(uploaded_file) -> tuple[str, str]:
 
 def profile_image_url(user) -> str | None:
     """Where the browser loads the user's photo, or None without one."""
-    if not user.profile_image_key:
+    return photo_url(user.profile_image_key, user.profile_image_content_type)
+
+
+def photo_url(key: str, content_type: str = "") -> str | None:
+    """Where the browser loads the photo stored as ``key``, or None for a blank key."""
+    if not key:
         return None
-    url = get_profile_image_storage().url(
-        user.profile_image_key,
-        content_type=user.profile_image_content_type or None,
-    )
+    url = get_profile_image_storage().url(key, content_type=content_type or None)
     # FileSystemStorage returns a relative ``/media/...`` URL. The SPA
     # runs on another local origin (Vite :5173), so make that URL point at
     # Django rather than accidentally requesting it from the frontend.
@@ -78,14 +80,17 @@ def save_profile_image(*, user, uploaded_file) -> str:
         storage.delete(saved_key)
         raise
 
-    if old_key and old_key != saved_key:
-        ManagedFileService(get_profile_image_storage).delete(old_key)
+    if old_key != saved_key:
+        delete_profile_image_file(old_key)
     return saved_key
 
 
 def delete_profile_image_file(key: str) -> None:
-    """Delete a photo's file from storage (none for a blank key)."""
-    if key:
+    """Delete a photo's file from storage (none for a blank key), unless it's
+    the one kept of them in an earlier challenge year (Admin > Users > Past Years)."""
+    from apps.management.models import ChallengeYearMember  # its services import this app
+
+    if key and not ChallengeYearMember.objects.filter(details__photo__key=key).exists():
         ManagedFileService(get_profile_image_storage).delete(key)
 
 

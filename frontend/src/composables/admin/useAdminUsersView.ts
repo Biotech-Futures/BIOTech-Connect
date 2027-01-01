@@ -16,6 +16,7 @@ import {
   fetchAdminStates,
   removeGroupMember
 } from '@/utils/adminAPI'
+import { usePastYear } from '@/composables/admin/usePastYear'
 import { logApiError } from '@/utils/apiError'
 import {
   DATA_TABLE_ROW_HEIGHT,
@@ -99,6 +100,13 @@ export function useAdminUsersView({ roleFilter, noun }: UseAdminUsersViewOptions
   // -- Filters ---------------------------------------------------------------
   const filters = ref<AdminUserFilters>(defaultAdminUserFilters())
 
+  // Looking back at an earlier challenge year's people.
+  const reloadForYear = () => {
+    clearSelection()
+    reload()
+  }
+  const { pastYear, pastYears, pastYearOptions, isPast, yearParam, peopleYear, togglePast } = usePastYear(reloadForYear)
+
   // Filters shared by the list query and "select all matching" bulk actions.
   const currentFilters = computed<UserListFilters>(() => ({
     search: appliedSearch.value || undefined,
@@ -112,6 +120,7 @@ export function useAdminUsersView({ roleFilter, noun }: UseAdminUsersViewOptions
   // Bulk endpoints expect `active` as a boolean, not the list-query string.
   const bulkFilters = computed<UserListFilters>(() => ({
     ...currentFilters.value,
+    ...peopleYear.value,
     active: filters.value.status === 'all' ? undefined : filters.value.status === 'active'
   }))
 
@@ -156,9 +165,11 @@ export function useAdminUsersView({ roleFilter, noun }: UseAdminUsersViewOptions
             ? undefined
             : filters.value.status === 'active',
         inGroup: currentFilters.value.inGroup,
+        ...peopleYear.value,
         sortBy: sortByFromKey[sortState.value.key] || 'createdAt',
         sortOrder: sortState.value.direction
       })
+      pastYears.value = data.past_years ?? []
       rows.value = data.items
       totalCount.value = data.total
     } catch (loadError) {
@@ -800,6 +811,13 @@ export function useAdminUsersView({ roleFilter, noun }: UseAdminUsersViewOptions
     openBatchRemove,
     init,
     load,
-    reload
+    reload,
+    reloadForYear,
+    pastYear,
+    pastYears,
+    pastYearOptions,
+    isPast,
+    yearParam,
+    togglePast
   }
 }

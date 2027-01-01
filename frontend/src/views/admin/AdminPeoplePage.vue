@@ -43,6 +43,18 @@
           <span>Import Mentors CSV</span>
         </button>
         <button
+          v-if="activeView?.pastYears.length"
+          type="button"
+          class="btn btn-outline"
+          :class="{ 'btn-outline--white': activeView.isPast }"
+          data-test="past-people"
+          :disabled="activeView.loading"
+          @click="activeView.togglePast()"
+        >
+          <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+          <span>{{ activeView.isPast ? 'This Year' : 'Past Years' }}</span>
+        </button>
+        <button
           v-if="activeAddLabel"
           type="button"
           class="btn btn-primary"
@@ -137,6 +149,17 @@ const activeCreateView = computed<CreateView | null>(() => {
       return null
   }
 })
+
+// Past Years, for the tab that's open: each looks back on its own.
+interface PastView {
+  loading: boolean
+  pastYears: number[]
+  isPast: boolean
+  togglePast: () => void
+}
+const activeView = computed<PastView | null>(
+  () => (activeTab.value === 'mentors' ? mentorsView.value : activeCreateView.value as PastView | null)
+)
 
 const activeAddLoading = computed(() => activeCreateView.value?.loading ?? false)
 

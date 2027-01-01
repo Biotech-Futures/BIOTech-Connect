@@ -38,8 +38,24 @@ Identity-only teammates retain blank school/year and null geography until the
 existing protected profile workflow completes them; no placeholder details are
 invented. All new accounts remain pending, with no usable password or consent.
 Groups use main's auto-naming, student memberships, shared interests and
-supervisor-membership synchronization. Group interests are not copied into
-members' personal interests. Supervisor registrations retain main's detail lock.
+supervisor-membership synchronization. The server doesn't copy group interests into
+members' personal interests; Register a student group's page asks for them once and
+sends them as the group's and as every student's own. Supervisor registrations
+retain main's detail lock.
+A student group (`student_team`) has no shared interests of its own: its form asks
+for them once (at least one), under the supervisor, and sends them as every member's own. A
+student joining by a code isn't asked: the server gives them the group's
+(`group_interests`: those of the student who made it).
+
+Register one student can put the student straight into one of their supervisor's
+groups, instead of ticking their own interests: `group: {"groupId": 12}` on
+`supervisor_individual`, from `GET /api/v1/registration/groups/` (an admin gives the
+supervisor they chose, `?supervisor=<email>`). A full group, or one that isn't the
+supervisor's, is refused. They get the group's interests when it has any.
+
+A student group's code is held while its creator registers until the challenge
+starts (Management > Challenge Start), or registration ends if that's later, and
+for 4 months at least. Changing either date moves the codes held.
 
 ## Session-protected management
 
@@ -73,6 +89,9 @@ For normalized JSON, send session credentials, `X-CSRFToken`, a UUID
 `Idempotency-Key`, and, when using a late link, `X-Registration-Invitation`.
 Obtain a CSRF cookie/token from `GET /api/v1/services/csrf/`, including for
 anonymous student intake.
+Someone registering themselves is answered `202` until they confirm their email
+address with `X-Registration-Code` (see
+[Confirming an email address](#confirming-an-email-address)).
 Late links still authorize only one `student_individual` submission; they do
 not bypass the window for a team or supervisor batch.
 
@@ -114,18 +133,42 @@ Teams/groups supply `group:{"interests":[...]}` and empty personal-interest
 arrays. CSV source metadata supplies `fileName` and one unique, ordered
 `rowNumbers` entry for each included student. Optional guardian phone/relationship
 details, pronouns, grouping preference and personal interests are retained per student.
-The registration page no longer asks for pronouns or a photo, so it sends
-neither. The API still accepts both, and a returning student keeps the pronouns
-already saved when none are sent.
 
-Upload student details (`supervisor_csv`) takes an .xlsx or a CSV. An .xlsx is
+### Pronouns and a photo
+
+Asked of whoever is registering themselves: a student (a group's creator, not
+its other members), a mentor or a supervisor. A supervisor or an admin
+registering students can give each one's pronouns too, or leave them blank
+(the spreadsheet has no column for them).
+
+- **`pronouns`** is needed (`apps/users/pronouns.py`): `She/her`, `He/him`,
+  `They/them`, `Prefer not to answer`, or `Other` (the page says "I use a
+  different term (please specify)") with `pronounsOther`, which is what's saved
+  then. Anyone signed in whose pronouns aren't on file (`needs_pronouns` on
+  `/users/me/`) is asked on a page of their own, right after their first password
+  or signing in, before any other page opens: `POST /api/v1/users/me/pronouns/`. A
+  returning student's own stay over ones someone else gives.
+- **`profilePhoto`** is optional: `{name, type, size}` of the attached file.
+
+Upload student details (`supervisor_csv`) can make groups: rows with the same
+**Group** (any name; capitals and spaces aside) are one, of 2 to 5 students, each
+with the same **Group's Area(s) of Interest**. The page sends them as
+`groups: [{"label", "students": [<places>], "interests"}]`; the server checks them
+again, gives every student in one its areas (the page blanks
+their own), and makes each as Register a student
+group does. A blank Group registers a student on their own, with their own **Area(s)
+of Interest**. A file from
+an older template (no Group columns) is still taken.
+`RegistrationStudent.group` says which group a student registered in this way.
+
+Upload student details takes an .xlsx or a CSV. An .xlsx is
 read by `POST /api/v1/registration/sheet/` (its first sheet back as CSV text).
 **Download example template** is an .xlsx made by
 `POST /api/v1/registration/sheet/template/` from the page's own columns and
-example row (`registrationTemplateRows`), so they're said in one place; a CSV
-of the same if that can't be reached. Its example row (Alex Example) has
-addresses on the reserved `.invalid` domain and a note beside it that it won't
-be registered. Uploaded back, that row is left out and the page says so; any
+example rows (`registrationTemplateRows`), so they're said in one place; a CSV
+of the same if that can't be reached. Its example rows (a group of two, and a
+student on their own) have addresses on the reserved `.invalid` domain and a note
+beside each that it won't be registered. Uploaded back, they're left out and the page says so; any
 other `.invalid` address is the placeholder Submit refuses.
 
 If supplying a photo, use multipart `request` containing the same JSON and
@@ -159,6 +202,10 @@ names (on the first student) `ConfirmSupervisorEmailInvalidOverride` and
 `ConfirmSupervisorNameEmailOverride` (an address that looks like a typo of the
 supervisor's name). They never override hard errors. Failures and warnings do not consume links.
 
+A spreadsheet can be checked first without saving anything:
+`POST /api/v1/registration?check=1` with the same request is refused as saving it
+would be, or answers `{"ok": true}`. Only for `supervisor_csv`.
+
 Intake and management lock the current registration-year row before the
 invitation, recheck idempotency after waiting, and save every student, group, receipt
 and consumption in one transaction. A failure on any row or later photo rolls
@@ -171,7 +218,8 @@ protect email, idempotency key, student receipt and invitation receipt.
 A mentor applies on the public registration page. `register()` hands
 `journey: "mentor"` to `apps/users/mentor_registration.py` before any student
 handling. The request needs the same session, `X-CSRFToken` and UUID
-`Idempotency-Key` as a student's, and no files.
+`Idempotency-Key` as a student's. A photo is sent as a student's is: the same
+JSON in a multipart `request`, with the file as `mentor` (at most one).
 
 ```json
 {
@@ -183,7 +231,8 @@ handling. The request needs the same session, `X-CSRFToken` and UUID
       "affiliation": "postgraduate", "institution": "University of Sydney",
       "company": "", "universityYear": "2", "fieldOfStudy": "Bioengineering",
       "interests": ["Biomedical Innovations"],
-      "capacity": "3", "motivation": "..."
+      "capacity": "3", "motivation": "...",
+      "pronouns": "They/them", "pronounsOther": "", "profilePhoto": null
     }
   }
 }
@@ -202,6 +251,7 @@ handling. The request needs the same session, `X-CSRFToken` and UUID
 | `interests` | At least one, at most 100 |
 | `capacity` | `1` to `5`; becomes the mentor's maximum number of groups |
 | `motivation` | Required, 150 words at most (split on spaces, as the form counts them) |
+| `pronouns`, `profilePhoto` | See [Pronouns and a photo](#pronouns-and-a-photo) |
 | `availability` | Optional weekly slots `{weekday: "0"-"6" (Monday is 0), start, end}` as `HH:MM`; the form no longer sends them, but they're saved when given |
 
 Unknown fields are refused, including `weeklyHours`, `background` and
@@ -244,8 +294,7 @@ profile (school, teacher or parent, country and state), then Review with the pol
 registration**. `register()` hands `journey: "supervisor"` to
 `apps/users/supervisor_registration.py` before any student handling. The
 request needs the same session, `X-CSRFToken` and UUID `Idempotency-Key` as a
-mentor's. The page asks for no pronouns or photo, but the API still accepts
-them. A photo is sent as a student's is: the same JSON in a multipart
+mentor's. A photo is sent as a student's is: the same JSON in a multipart
 `request`, with the file as `supervisor` (at most one), checked by the shared
 profile-image validator.
 
@@ -265,7 +314,7 @@ year's, as a returning mentor's does.
     "supervisor": {
       "firstName": "Sam", "lastName": "Teacher", "email": "sam.teacher@example.com",
       "school": "Example High", "relationship": "teacher", "country": "Australia", "state": "NSW",
-      "pronouns": "she/her", "pronounsOther": "", "profilePhoto": null
+      "pronouns": "She/her", "pronounsOther": "", "profilePhoto": null
     }
   },
   "policiesAgreed": true
@@ -280,8 +329,7 @@ year's, as a returning mentor's does.
 | `relationship` | `teacher` or `parent` |
 | `country` | Required |
 | `state` | Required when the country is Australia |
-| `pronouns`, `pronounsOther` | Optional, as a student's: `pronounsOther` is required when `pronouns` is `Other`, and is what's saved then |
-| `profilePhoto` | `{name, type, size}` of the attached photo, or `null`; metadata without the file is refused |
+| `pronouns`, `profilePhoto` | See [Pronouns and a photo](#pronouns-and-a-photo) |
 
 Unknown fields are refused, and each error comes back on its own field
 (`supervisor.<field>`). A supervisor is saved in one transaction:
@@ -290,7 +338,8 @@ Unknown fields are refused, and each error comes back on its own field
   admin activates it, and they sign in as anyone does to register their
   students;
 - the `supervisor` role from now, with **no end date**;
-- a supervisor profile holding the school, their pronouns on their account,
+- a supervisor profile holding the school and teacher or parent (shown on
+  their Profile and in Admin > Users), their pronouns on their account,
   and their photo, if they gave one;
 - teacher or parent kept on their registration as `supervisor_mode` (`school`
   or `parent`), as a student's nominated supervisor's is;
@@ -318,10 +367,48 @@ Supervisors aren't covered by the
 [email check before submission](#email-check-before-submission), as mentors
 aren't.
 
-## Setting a password after registering
+## Confirming an email address
 
 Someone registering themselves (`student_individual`, `student_team`'s person
-sending the form, `mentor` or `supervisor`) isn't shown Registration Complete:
+sending the form, `mentor` or `supervisor`) confirms their email address with a
+6-digit code before anything is saved (`apps.users.registration_code`). Until
+then there's no account, no emails to guardians, teammates or a named
+supervisor, and a late link isn't used.
+
+1. The page submits as usual. Everything is checked, warnings included. With
+   nothing left to correct or confirm, the answer is `202 {"confirmEmail":
+   {"email", "sent", "resendIn"}}`, and the code is emailed (System Emails >
+   **Confirm your email**, `registration_code`).
+2. The page asks for the code, and sends the same request again (same body,
+   photo and `Idempotency-Key`) with it in `X-Registration-Code`. The right one
+   saves the registration (`201`, with its `passwordToken`). A wrong or expired
+   one is `400` on `emailCode`.
+3. **Send again** is the same request with no code. **Back** returns to Review,
+   the answers still there, to change their address or anything else.
+
+| Limit | Value |
+|---|---|
+| A code lasts | 10 minutes, started again each time it's sent, 30 at most |
+| Between sends | 60 seconds (`resendIn` counts down to it) |
+| Codes to one address | 5 in 15 minutes |
+| Codes from one connection | 100 in 15 minutes, as a class shares one |
+| Wrong codes | 5 in 5 minutes for an address, 100 from one connection |
+
+Submitted before registration closes, it can still be confirmed for 30 minutes
+after they first pressed Submit. Codes are kept in `registration_email_code`, one
+row for each address, deleted once used, or a day after they expire (the next
+time a code is sent). While the email's switched off on System Emails, Submit
+says there was a problem and to contact BIOTech Support. It's never kept to send later when the mail server is down. A test send from System Emails carries a
+sample code, which confirms no one's address.
+
+Not asked: students a teammate, a supervisor or an admin registers, whose
+password link is emailed to them; and the old `body` wrapper, which gives no
+`passwordToken`.
+
+## Setting a password after registering
+
+Someone registering themselves, once their email address is confirmed, isn't
+shown Registration Complete:
 the page takes them to **Set password** (`/#/register/password`). Their receipt
 carries a `passwordToken` for their account, also on an unchanged retry, while
 it has no password. It's never given for students a supervisor or admin
@@ -338,27 +425,33 @@ account waits for an admin to activate it, so they aren't signed in
 
 A student someone else registered (a team's students after the one sending
 the form, and every student a supervisor or admin registers) is emailed a
-link to the same page instead, while they have no password: a **Set your
-password** button in their registration email (`registration_group`,
+link to the same page instead: a **Set your
+password** button in their registration email (`registration_by_teammate`,
 `registration_by_supervisor` or `registration_by_admin`, merge tag
 `SET_PASSWORD_URL`), `/#/register/password?token=…`. Its token is signed
-apart from a receipt's and lasts 14 days. The page first asks
-`GET /api/v1/registration/password/?token=…` whether the link still works and
-whether the student gives their guardian too (`{needsGuardian, guardian}`).
+apart from a receipt's and lasts until the year's submissions close (Management >
+Submission Deadline), 14 days at least; moving the deadline moves links already
+sent. The page first asks
+`GET /api/v1/registration/password/?token=…` whether the link still works.
 System Emails' previews and test sends carry a sample link that sets no one's
-password. An admin's saved version of one of those emails shows the button
-only if it includes `SET_PASSWORD_URL`.
+password. Each of those emails always has the button. A student who already has a
+password (back for a later year) is sent its `_returning` one instead, which says to
+sign in with it. So what System Emails shows is what everyone it goes to gets, and an
+admin's saved version is too. The student who registers a
+group, or joins one by its code, sets theirs straight away: their
+`registration_group` has no button.
 
 Anyone without a password can also set one the first time they sign in, as
 before, and someone whose link expired does so. Either way the page is headed
 **Complete your registration** (**Set your password** for an admin or support
-agent). A student without all of their guardian's details (first name, last
-name and email) gives those first, as step 1, then their password as step 2.
-The guardian is saved as the student's profile saves one
-(`save_own_guardian`, as `PUT /api/v1/users/me/guardian/` does, which emails
-the guardian the permission form), then the password is set. From the link,
-`POST /api/v1/registration/password/` takes them as `guardian`; refused, no
-password is set, and the page goes back to step 1.
+agent). It only sets the password.
+
+A student without all of their guardian's details (first name, last name and
+email), unless permission's already given, gives them on the next page, before
+their pronouns (`needs_guardian` and `needs_pronouns` on `/users/me/`): right
+after their first password, or signing in, before any other page opens. The
+guardian is saved as the student's profile saves one
+(`PUT /api/v1/users/me/guardian/`, which emails the guardian the permission form).
 
 The registration form asks only the person filling it in to agree to the
 BIOTech Futures policies, so a student, mentor or supervisor someone else
@@ -501,8 +594,8 @@ the answer has no `jobId` (`disabled`, `closed`, `too_many`); the start request
 fails (any other status, or an unreadable answer); the job becomes `failed`,
 `stalled` or `not_found`; a poll fails or can't be read; the network is down;
 or a secure session can't be set up. After a `disabled` answer the page doesn't
-ask again until it's reloaded. The warning box shows the new warnings like the
-others, labelled "Student email" or "Guardian email".
+ask again until it's reloaded. Any new warning is asked for where the page's
+others are: under its box, or in a spreadsheet's list on Preview.
 
 ### Turning it on
 
@@ -544,7 +637,7 @@ QuickEmailVerification's free sandbox, which answers by the test address used
 ### Each email box, as it's left
 
 Separately from the check above, the page checks each email box as focus
-leaves it (`POST /api/v1/registration/email-check/field/`,
+leaves it, and any not checked yet as its step's Continue is pressed (`POST /api/v1/registration/email-check/field/`,
 `apps/users/email_field_check.py`), with Submit's own checks: format, the
 template's placeholder, an address already used, a guardian or supervisor the
 same as the student, the mailbox (looked up once and kept, so Submit doesn't
@@ -556,17 +649,29 @@ and `supervisor_self` (a supervisor registering themselves), across every
 journey: the four sign-ups, a supervisor's three and an admin's three (a CSV
 row as it's corrected in the review table). Each student's School box is
 checked as it's left too (kind `school`): one that looks like a university
-is a warning, confirmed with `ConfirmSchoolOverride`. On the page
+is a warning, confirmed with `ConfirmSchoolOverride`. An address already used
+comes with `sign_in: true` when the account is the same kind as the person
+registering (a student's for `student`, a mentor's for `mentor`, a supervisor's
+for `supervisor_self`) and is active. For someone registering themselves, the
+page then adds "Sign in instead" after the message, whose "Sign in" opens the
+sign-in page with the address filled in. On the page
 (`frontend/src/registration/emailFieldCheck.ts`, through the gateway's
 `checkEmailField`):
 
 - **A hard problem** is the box's error, and its step doesn't go on until the
   address is corrected.
-- **A warning** is shown under the box with a "Yes, this address is correct"
-  tick. The tick is kept while the address is, and goes to Submit as that
-  warning's override, so it isn't asked again.
+- **A warning** is shown under the box, with a tick to confirm it. Its step
+  doesn't go on until every warning on it is ticked, or what it's about is
+  corrected. A tick is kept while the address (or school) and the name with it
+  are, and goes to Submit as that warning's override, so Review has none to tick.
 - **A check that can't be done** (no network, or past the limit) says
-  nothing. Submit still checks.
+  nothing. Submit still checks: its warnings go back to their own boxes, on
+  their steps, to tick there.
+
+A spreadsheet's rows are checked together, as Submit would check them, when
+Preview's Continue is pressed (`?check=1`). Their warnings are listed there, each
+to tick, or all the email ones at once. The ticks are kept by the file's row, so
+leaving one out doesn't move them.
 
 It's limited to `registration_email_field_check` (30 a minute) per person,
 in `REST_FRAMEWORK`'s throttle rates, as each new address can cost a lookup.
@@ -650,7 +755,7 @@ Before deployment:
    New Year), which stays closed until its opening date is set;
    task/challenge deadlines do not close registration.
 3. Keep a stable production `SECRET_KEY`, correctly configured session/CSRF
-   origins, frontend base URL and shared throttle cache. The gateway's two
+   origins, frontend base URL and shared throttle cache. The gateway's three
    custom headers are included in the CORS allowlist.
 4. For photos, provision the private Azure `AZURE_PROFILE_IMAGE_CONTAINER`
    (default `profile-images`) and its normal managed-storage credentials.
@@ -658,6 +763,8 @@ Before deployment:
    Mentor registration needs `users.0032_mentor_registration` and
    `users.0033_mentor_weekly_hours` (joined to the email check migrations by
    `users.0035`).
+6. Confirming email addresses needs `users.0050_registration_email_code`, and
+   email that's delivered promptly: no one can register themselves without it.
 
 ### Migration compatibility with main
 

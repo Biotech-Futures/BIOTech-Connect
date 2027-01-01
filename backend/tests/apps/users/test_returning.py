@@ -4,8 +4,10 @@ only way back: a student, mentor or supervisor registers with the same email
 (a supervisor's is tested in test_registration_supervisor_email). Never an
 admin, and a student's guardian gives permission again for the new year."""
 from datetime import timedelta
+from importlib import import_module
 from unittest.mock import patch
 
+from django.apps import apps
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -50,6 +52,59 @@ def _last_years_student(email="jordan.lee@example.com", **user_fields):
     return user, profile
 
 
+class StudentRoleTests(RegistrationSetup, TestCase):
+    """A student's role has no end date: it once ended 6 weeks after they
+    registered, and their profile and events with it."""
+
+    def _roles(self, user):
+        return RoleAssignmentHistory.objects.filter(user=user, role__role_name="student")
+
+    def test_a_new_student_has_it_with_no_end(self):
+        self.assertEqual(self.submit().status_code, 201)
+        user = User.objects.get(email="jordan.lee@example.com")
+        self.assertEqual([role.valid_to for role in self._roles(user)], [None])
+
+    def test_one_back_who_still_has_it_isnt_given_it_twice(self):
+        user, _ = _last_years_student()
+        role = Roles.objects.get_or_create(role_name="student")[0]
+        RoleAssignmentHistory.objects.create(user=user, role=role, valid_from=timezone.now() - timedelta(days=300))
+        self.assertEqual(self.submit().status_code, 201)
+        self.assertEqual(self._roles(user).count(), 1)
+
+    def test_the_migration_gives_it_back_to_those_who_lost_it(self):
+        now = timezone.now()
+        student, mentor = (Roles.objects.get_or_create(role_name=name)[0] for name in ("student", "mentor"))
+
+        def person(name, *roles, profile=True):
+            user = User.objects.create_user(email=f"{name}@example.com", first_name=name)
+            if profile:
+                StudentProfile.objects.create(
+                    user=user, school_name="High", year_lvl="9", pg_first_name="Pat", pg_last_name="Parent",
+                )
+            for role, days_ago, lasts in roles:
+                start = now - timedelta(days=days_ago)
+                RoleAssignmentHistory.objects.create(
+                    user=user, role=role, valid_from=start, valid_to=lasts and start + lasts,
+                )
+            return user
+
+        six = timedelta(weeks=6)
+        lost = person("lost", (student, 60, six))
+        has = person("has", (student, 10, six - timedelta(seconds=1)))
+        twice = person("twice", (student, 400, six), (student, 60, six))
+        ended_by_admin = person("ended", (student, 60, timedelta(days=9)))
+        now_mentor = person("mentor", (student, 60, six), (mentor, 5, None))
+        no_profile = person("none", (student, 60, six), profile=False)
+
+        import_module("apps.users.migrations.0054_student_role_no_end").remove_the_end(apps, None)
+
+        for user in (lost, has, twice):
+            self.assertEqual(self._roles(user).filter(valid_to=None).count(), 1, user)
+        self.assertEqual(self._roles(twice).count(), 2)
+        for user in (ended_by_admin, now_mentor, no_profile):
+            self.assertFalse(self._roles(user).filter(valid_to=None).exists(), user)
+
+
 class ReturningStudentTests(RegistrationSetup, TestCase):
     def test_registering_again_brings_last_years_student_back_for_this_year(self):
         user, profile = _last_years_student()
@@ -87,27 +142,24 @@ class ReturningStudentTests(RegistrationSetup, TestCase):
             sorted(UserInterest.objects.filter(user=user).values_list("interest__interest_desc", flat=True)),
             ["Biotechnology", "Engineering"],
         )
-        # A student's role for this year, as a new registration gets.
-        self.assertTrue(RoleAssignmentHistory.objects.filter(
-            user=user, role__role_name="student", valid_to__gt=timezone.now() + timedelta(weeks=5),
-        ).exists())
+        # A student's role, with no end, as a new registration gets.
+        self.assertEqual(
+            RoleAssignmentHistory.objects.filter(user=user, role__role_name="student", valid_to=None).count(), 1,
+        )
         # One registration a year: last year's and this year's.
         self.assertEqual(
             sorted(RegistrationSubmission.objects.filter(student=user).values_list("window__year", flat=True)),
             [current_cohort() - 1, current_cohort()],
         )
 
-    def test_their_pronouns_stay_when_the_form_sends_none(self):
-        # The registration page no longer asks for pronouns.
+    def test_the_forms_pronouns_replace_last_years(self):
         user, _ = _last_years_student(pronouns="she/her")
-        student = self.body["payload"]["students"][0]
-        student.update(pronouns="", pronounsOther="")
 
         response = self.submit()
 
         self.assertEqual(response.status_code, 201, response.data)
         user.refresh_from_db()
-        self.assertEqual(user.pronouns, "she/her")
+        self.assertEqual(user.pronouns, "they/them")
 
     def test_last_years_form_no_longer_counts_once_theyre_back(self):
         from apps.management.models import ChallengeYear
@@ -276,7 +328,7 @@ class AdminActivatesLastYearsStudentTests(TestCase):
         self.assertFalse(self.profile.has_join_permission)
         self.assertIsNone(self.profile.media_consent)
         self.assertTrue(RoleAssignmentHistory.objects.filter(
-            user=self.user, role__role_name="student", valid_to__gt=timezone.now(),
+            user=self.user, role__role_name="student", valid_to=None,
         ).exists())
         email.assert_called_once_with([self.user.pk])
 

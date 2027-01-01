@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import AdminPlanTasksPage from '@/views/admin/AdminPlanTasksPage.vue'
+import { pickAppSelect } from '@/__tests__/appSelect'
 
 const stage = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
@@ -36,6 +37,7 @@ const fetchMockFor = (
     failStageDeleteIds?: number[]
     failTaskDeleteIds?: number[]
     stageDeleteMessage?: string
+    pastYears?: number[]
   } = {}
 ) => {
   const deletedStageIds = new Set<number>()
@@ -48,7 +50,14 @@ const fetchMockFor = (
     let payload: unknown
     let status = 200
 
-    if (path.includes('/services/csrf/')) {
+    // An earlier year's plan: a stage and its task, named for the year.
+    const year = Number(new URL(path, 'http://x').searchParams.get('year'))
+    if (year && path.includes('/plan-stage/')) {
+      payload = { msg: 'ok', data: { items: [stage({ id: year, name: `Stage of ${year}`, task_count: 1 })] } }
+    } else if (year) {
+      const items = [task({ id: year, stage_id: year, name: `Task of ${year}` })]
+      payload = { msg: 'ok', data: { items, total: 1, page: 1, limit: 25, has_more: false, past_years: options.pastYears } }
+    } else if (path.includes('/services/csrf/')) {
       payload = { csrfToken: 'test-token' }
     } else if (path.includes('/api/v1/admin/plan-stage/') && method === 'GET') {
       payload = {
@@ -82,7 +91,8 @@ const fetchMockFor = (
           total: options.total ?? visible.length,
           page: 1,
           limit: 25,
-          has_more: false
+          has_more: false,
+          past_years: options.pastYears
         }
       }
     } else if (path.includes('/api/v1/admin/plan-task/') && method === 'POST') {
@@ -145,6 +155,48 @@ afterEach(() => {
 })
 
 describe('AdminPlanTasksPage', () => {
+  it("looks back at a past year's plan, to look at only, even with no plan yet this year", async () => {
+    vi.stubGlobal('fetch', fetchMockFor([], [], { pastYears: [2026, 2025] }))
+    wrapper = mountPage()
+    await flushPromises()
+    const page = wrapper
+    expect(page.text()).toContain('Create a stage first')
+    expect(page.get('[data-test="past-plans"]').text()).toBe('Past Years')
+
+    await page.get('[data-test="past-plans"]').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('Stage of 2026')
+    expect(page.text()).toContain('Task of 2026')
+    for (const action of ['Add Stage', 'Add Task', 'Edit', 'Delete']) expect(buttonByText(page, action)).toBeUndefined()
+
+    await pickAppSelect(page, '#plan-year-filter', '2025')
+    await flushPromises()
+    expect(page.text()).toContain('Stage of 2025')
+    expect(page.text()).toContain('Task of 2025')
+
+    expect(page.get('[data-test="past-plans"]').text()).toBe('This Year')
+    await page.get('[data-test="past-plans"]').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('Create a stage first')
+    expect(buttonByText(page, 'Add Stage')).toBeDefined()
+  })
+
+  it('shows the task table before there are any stages, with nothing to add a task to yet', async () => {
+    vi.stubGlobal('fetch', fetchMockFor([], []))
+    wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.findAll('thead th').map((th) => th.text())).toContain('Audience')
+    expect(wrapper.get('tbody').text()).toContain('Create a stage first, then add tasks to it.')
+    expect(buttonByText(wrapper, 'Add Task')!.attributes('disabled')).toBeDefined()
+  })
+
+  it('has no Past Years before a new year has started', async () => {
+    vi.stubGlobal('fetch', fetchMockFor([stage()], [task()]))
+    wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-test="past-plans"]').exists()).toBe(false)
+  })
+
   it('loads stages and tasks, rendering a stage rail and the task table', async () => {
     const fetchMock = fetchMockFor(
       [stage(), stage({ id: 2, name: 'Next step', position: 1 })],

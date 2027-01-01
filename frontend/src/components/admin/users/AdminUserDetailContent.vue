@@ -4,7 +4,7 @@
       <div class="admin-users-detail__heading">
         <h3>Profile Photo</h3>
         <button
-          v-if="editable && editing !== 'photo'"
+          v-if="editable && !past && editing !== 'photo'"
           type="button"
           class="btn btn-outline btn-sm"
           data-test="admin-edit-photo"
@@ -118,7 +118,7 @@
             :required="inAustralia"
           />
         </div>
-        <div class="admin-users-detail__item">
+        <div v-if="!past" class="admin-users-detail__item">
           <label class="admin-users-detail__label" for="admin-detail-status">Status</label>
           <AppSelect
             size="large"
@@ -240,7 +240,8 @@
             empty-text="No supervisor matches"
           />
         </div>
-        <div class="admin-users-detail__item">
+        <!-- A past year's groups are changed on Groups. -->
+        <div v-if="!past" class="admin-users-detail__item">
           <label class="admin-users-detail__label" for="admin-detail-group">Group</label>
           <AppSelect
             size="large"
@@ -331,7 +332,7 @@
             v-model="form.pronounsChoice"
             class="admin-users-detail__input app-input"
             data-test="admin-pronouns-select"
-            :options="PRONOUN_SELECT_OPTIONS"
+            :options="THEIR_PRONOUN_SELECT_OPTIONS"
             :placeholder="PRONOUN_PLACEHOLDER"
             clearable
             :searchable="false"
@@ -538,7 +539,7 @@
       <div class="admin-users-detail__heading">
         <h3>Groups</h3>
         <button
-          v-if="editable && editing !== 'mentorGroups'"
+          v-if="editable && !past && editing !== 'mentorGroups'"
           type="button"
           class="btn btn-outline btn-sm"
           data-test="admin-edit-mentor-groups"
@@ -616,7 +617,7 @@
             v-model="form.pronounsChoice"
             class="admin-users-detail__input app-input"
             data-test="admin-mentor-pronouns-select"
-            :options="PRONOUN_SELECT_OPTIONS"
+            :options="THEIR_PRONOUN_SELECT_OPTIONS"
             :placeholder="PRONOUN_PLACEHOLDER"
             clearable
             :searchable="false"
@@ -868,7 +869,7 @@
       <div class="admin-users-detail__heading">
         <h3>Groups</h3>
         <button
-          v-if="editable && editing !== 'supervisorGroups'"
+          v-if="editable && !past && editing !== 'supervisorGroups'"
           type="button"
           class="btn btn-outline btn-sm"
           data-test="admin-edit-supervisor-groups"
@@ -945,6 +946,19 @@
           />
         </label>
         <div class="admin-users-detail__item">
+          <label class="admin-users-detail__label" for="admin-supervisor-relationship">Teacher or parent</label>
+          <AppSelect
+            size="large"
+            id="admin-supervisor-relationship"
+            v-model="form.supervisorRelationship"
+            class="admin-users-detail__input app-input"
+            :options="SUPERVISOR_RELATIONSHIP_OPTIONS"
+            :placeholder="PRONOUN_PLACEHOLDER"
+            clearable
+            :searchable="false"
+          />
+        </div>
+        <div class="admin-users-detail__item">
           <label class="admin-users-detail__label" for="admin-supervisor-pronouns">Pronouns</label>
           <AppSelect
             size="large"
@@ -952,7 +966,7 @@
             v-model="form.pronounsChoice"
             class="admin-users-detail__input app-input"
             data-test="admin-supervisor-pronouns-select"
-            :options="PRONOUN_SELECT_OPTIONS"
+            :options="THEIR_PRONOUN_SELECT_OPTIONS"
             :placeholder="PRONOUN_PLACEHOLDER"
             clearable
             :searchable="false"
@@ -977,6 +991,10 @@
           <dt>School</dt>
           <dd>{{ user.schoolName || '—' }}</dd>
         </div>
+        <div class="admin-users-detail__item" data-test="admin-supervisor-relationship">
+          <dt>Teacher or parent</dt>
+          <dd>{{ supervisorRelationshipLabel(user.supervisorRelationship) || '—' }}</dd>
+        </div>
         <div class="admin-users-detail__item" data-test="admin-supervisor-pronouns">
           <dt>Pronouns</dt>
           <dd>{{ user.pronouns || '—' }}</dd>
@@ -988,7 +1006,7 @@
       <div class="admin-users-detail__heading">
         <h3>Students ({{ user.supervisees?.length || 0 }})</h3>
         <button
-          v-if="editable && editing !== 'supervisees'"
+          v-if="editable && !past && editing !== 'supervisees'"
           type="button"
           class="btn btn-outline btn-sm"
           data-test="admin-edit-supervisees"
@@ -1082,7 +1100,7 @@
             v-model="form.pronounsChoice"
             class="admin-users-detail__input app-input"
             data-test="admin-admin-pronouns-select"
-            :options="PRONOUN_SELECT_OPTIONS"
+            :options="THEIR_PRONOUN_SELECT_OPTIONS"
             :placeholder="PRONOUN_PLACEHOLDER"
             clearable
             :searchable="false"
@@ -1194,14 +1212,18 @@ import {
   wordCount,
   type MentorSlot
 } from '@/utils/mentorForm'
-import { PRONOUN_PLACEHOLDER, PRONOUN_SELECT_OPTIONS, pronounDraft, pronounsToSave } from '@/utils/pronouns'
+import { PRONOUN_PLACEHOLDER, THEIR_PRONOUN_SELECT_OPTIONS, pronounDraft, pronounsToSave } from '@/utils/pronouns'
 import { PROFILE_PHOTO_ACCEPT, PROFILE_PHOTO_PROBLEM, isProfilePhoto } from '@/utils/profilePhoto'
+import { SUPERVISOR_RELATIONSHIP_OPTIONS, supervisorRelationshipLabel } from '@/utils/supervisorRelationship'
 
 const props = withDefaults(
   defineProps<{
     user: AdminUser | null
     /** Whether a student's parts each offer Edit (not on Matched Groups). */
     editable?: boolean
+    /** The earlier challenge year these details are of, as they were then:
+     *  editing corrects that year's copy, not the account. */
+    pastYear?: number
   }>(),
   { editable: true }
 )
@@ -1209,6 +1231,11 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'updated', user: AdminUser): void
 }>()
+
+const past = computed(() => props.pastYear !== undefined)
+/** Their account, or the past year's copy of them that's open. */
+const saveUser = (userId: number, payload: Record<string, unknown>) =>
+  props.pastYear === undefined ? updateAdminUser(userId, payload) : updateAdminUser(userId, payload, props.pastYear)
 
 const hasAdminNotes = computed(() => {
   const notesHtml = adminNotesHtml.value
@@ -1251,6 +1278,8 @@ const permissionLabel = computed(() =>
 // Who a consent request would go to: a requested guardian change first, else
 // the guardian on file while consent is still missing. Mirrors the backend.
 const consentRequestTo = computed(() => {
+  // An earlier challenge year's guardian isn't asked again.
+  if (past.value) return ''
   const user = props.user
   if (!user) return null
   if (user.pendingGuardian) return user.pendingGuardian.email
@@ -1330,6 +1359,7 @@ const blankForm = () => ({
   mentorCapacity: null as AppSelectOption['value'],
   mentorAvailability: [] as MentorSlot[],
   supervisorSchoolName: '',
+  supervisorRelationship: '' as AppSelectOption['value'],
   supervisorGroupIds: [] as number[],
   superviseeRows: [] as { id: number; name: string; email: string }[],
   mentorReason: ''
@@ -1376,6 +1406,7 @@ const startEdit = (part: Part) => {
     mentorCapacity: user.mentorMaxGroupCount ?? null,
     mentorAvailability: (user.mentorAvailability || []).map(draftSlot),
     supervisorSchoolName: user.role === 'supervisor' ? user.schoolName || '' : '',
+    supervisorRelationship: user.supervisorRelationship || '',
     supervisorGroupIds: (user.supervisorGroups || []).map((group) => group.id),
     superviseeRows: (user.supervisees || []).flatMap((student) =>
       student.id ? [{ id: student.id, name: student.name, email: student.email }] : []
@@ -1488,7 +1519,10 @@ const payloadFor = (part: Part): Record<string, unknown> | string => {
     const pronouns = pronounsToSave({ choice: String(form.pronounsChoice ?? ''), other: form.pronounsOther })
     if (pronouns === null) return 'Enter their pronouns.'
     const details: Record<string, unknown> = { firstName: form.firstName, lastName: form.lastName, pronouns }
-    if (part === 'supervisorDetails') details.supervisorSchoolName = form.supervisorSchoolName
+    if (part === 'supervisorDetails') {
+      details.supervisorSchoolName = form.supervisorSchoolName
+      details.supervisorRelationship = form.supervisorRelationship || ''
+    }
     return details
   }
   if (part === 'details') {
@@ -1569,7 +1603,7 @@ const save = async () => {
   let updated: AdminUser | null = null
   try {
     if (Object.keys(payload).length) {
-      const result = await updateAdminUser(user.id, payload)
+      const result = await saveUser(user.id, payload)
       if (!result.data) {
         saveError.value = result.msg || 'The change could not be saved.'
         return
@@ -1734,7 +1768,7 @@ const optionLabel = (options: AppSelectOption[], value: AppSelectOption['value']
 const supervisorChanged = computed(
   () => Boolean(form.supervisorEmail) && form.supervisorEmail !== (props.user?.supervisorEmail || '').toLowerCase()
 )
-const groupChanged = computed(() => form.groupId !== (props.user?.groupId ?? null))
+const groupChanged = computed(() => !past.value && form.groupId !== (props.user?.groupId ?? null))
 
 // What Save would replace, for the popup: nothing when they had none.
 const replacing = computed(() => {
@@ -1788,7 +1822,7 @@ const commitSupervisorAndGroup = async () => {
   let updated: AdminUser | null = null
   try {
     if (supervisorChanged.value) {
-      const result = await updateAdminUser(user.id, { supervisorEmail: form.supervisorEmail })
+      const result = await saveUser(user.id, { supervisorEmail: form.supervisorEmail })
       if (!result.data) {
         saveError.value = result.msg || 'The change could not be saved.'
         return
@@ -2249,7 +2283,9 @@ const toggleConsents = async () => {
   consentsLoading.value = true
   consentsMessage.value = ''
   try {
-    consents.value = await fetchGuardianConsents(user.id)
+    const signed = await fetchGuardianConsents(user.id)
+    // Not one signed for a later year.
+    consents.value = user.asOf ? signed.filter((consent) => Date.parse(consent.signedAt) <= Date.parse(user.asOf!)) : signed
     consentsOpen.value = true
   } catch (error) {
     showConsentsMessage(apiErrorFromUnknown(error, 'Could not load the signed form.').message, true)

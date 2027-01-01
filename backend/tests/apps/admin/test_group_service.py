@@ -1,6 +1,7 @@
 from datetime import timedelta
 from unittest import mock
 
+from django.core import mail
 from django.test import TestCase
 from django.utils import timezone
 
@@ -401,6 +402,21 @@ class AdminGroupServiceTests(TestCase):
                 user=student, group=self.group, left_at__isnull=True,
             ).exists()
         )
+
+    def test_removes_the_groups_mentor_without_emailing_them(self):
+        result = remove_group_member(str(self.group.id), self.mentor.id)
+        self.assertEqual(result["msg"], "Group member removed successfully")
+        self.assertIsNone(result["data"]["mentor"])
+        self.membership.refresh_from_db()
+        self.assertIsNotNone(self.membership.left_at)
+        self.assertEqual(mail.outbox, [])
+        # Not in it any more, so not found a second time.
+        self.assertEqual(remove_group_member(str(self.group.id), self.mentor.id)["msg"], "Group member not found")
+
+    def test_a_supervisor_isnt_removed_as_a_member(self):
+        self.membership.membership_role = GroupMembership.MembershipRoleChoices.SUPERVISOR
+        self.membership.save(update_fields=["membership_role"])
+        self.assertEqual(remove_group_member(str(self.group.id), self.mentor.id)["msg"], "Group member not found")
 
     def test_remove_group_member_not_found(self):
         result = remove_group_member(str(self.group.id), 9999)

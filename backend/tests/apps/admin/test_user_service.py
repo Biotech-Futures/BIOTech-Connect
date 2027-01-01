@@ -1965,6 +1965,22 @@ class AdminStudentPronounsTests(TestCase):
             "pronouns": "x" * 101,
         })["data"])
 
+    def test_a_supervisors_teacher_or_parent_is_shown_edited_and_otherwise_kept(self):
+        role, _ = Roles.objects.get_or_create(role_name="supervisor")
+        teacher = User.objects.create_user(email="teacher@example.com", first_name="Sam", password="x")
+        RoleAssignmentHistory.objects.create(user=teacher, role=role, valid_from=timezone.now())
+        SupervisorProfile.objects.create(user=teacher, school_name="High", relationship="parent")
+
+        # Their school alone leaves it as it was.
+        result = update_user(teacher.id, {"supervisorSchoolName": "New High"})
+        self.assertEqual(result["data"]["supervisorRelationship"], "parent", result["msg"])
+        result = update_user(teacher.id, {"supervisorRelationship": "teacher"})
+        self.assertEqual(
+            (result["data"]["supervisorRelationship"], result["data"]["schoolName"]), ("teacher", "New High"),
+        )
+        self.assertIsNone(update_user(teacher.id, {"supervisorRelationship": "aunt"})["data"])
+        self.assertEqual(SupervisorProfile.objects.get(user=teacher).relationship, "teacher")
+
     def test_too_long_or_not_text_is_refused(self):
         self.assertEqual(update_user(self.user.id, {"pronouns": "x" * 101})["data"], None)
         self.assertEqual(update_user(self.user.id, {"pronouns": 5})["data"], None)

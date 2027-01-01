@@ -18,8 +18,8 @@ from apps.submissions.services import current_cohort
 from apps.users.models import (
     MentorProfile, RegistrationSubmission, StudentProfile, StudentSupervisor, SupervisorProfile, User,
 )
-from apps.users.views import REGISTRATION_PER_IP_LIMIT
 from tests.apps.users.test_registration_latelink import INTAKE, RegistrationSetup
+from tests.apps.users.test_registration_mentor import mentor_body
 
 SEND = "apps.users.registration_emails.send_system_email"
 
@@ -28,7 +28,8 @@ def supervisor_body(**changes):
     supervisor = {
         "firstName": "Sam", "lastName": "Teacher", "email": "Teacher@Example.com",
         "school": "Example High", "relationship": "teacher", "country": "Australia", "state": "NSW",
-        "pronouns": "", "pronounsOther": "", "profilePhoto": None,
+        "pronouns": "She/her", "pronounsOther": "",
+        "profilePhoto": None,
     }
     supervisor.update(changes)
     return {"journey": "supervisor", "payload": {"supervisor": supervisor}, "policiesAgreed": True}
@@ -63,12 +64,13 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
         self.assertTrue(
             RoleAssignmentHistory.objects.filter(user=user, role__role_name="supervisor", valid_to=None).exists()
         )
-        self.assertEqual(SupervisorProfile.objects.get(user=user).school_name, "Example High")
+        profile = SupervisorProfile.objects.get(user=user)
+        self.assertEqual((profile.school_name, profile.relationship), ("Example High", "teacher"))
         submission = RegistrationSubmission.objects.get(reference=response.data["reference_code"])
         self.assertEqual((submission.journey, submission.student, submission.student_count), ("supervisor", user, 0))
         # A teacher, kept as a student's nominated supervisor's mode is.
         self.assertEqual(submission.supervisor_mode, "school")
-        self.assertEqual((user.pronouns, user.profile_image_key), ("", ""))
+        self.assertEqual((user.pronouns, user.profile_image_key), ("She/her", ""))
         # Not signed in by registering.
         self.assertNotIn("_auth_user_id", self.client.session)
 
@@ -87,6 +89,7 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
             "supervisor.email": supervisor_body(email="not-an-email"),
             "supervisor.school": supervisor_body(school=""),
             "supervisor.relationship": supervisor_body(relationship="principal"),
+            "supervisor.pronouns": supervisor_body(pronouns=""),
             "supervisor.pronounsOther": supervisor_body(pronouns="Other", pronounsOther=""),
             "supervisor.country": supervisor_body(country=""),
             "supervisor.state": supervisor_body(state=""),
@@ -112,6 +115,7 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
         self.assertEqual(user.pronouns, "xe/xem")
         self.assertIsNone(SupervisorProfile.objects.get(user=user).school_name)
         self.assertEqual(RegistrationSubmission.objects.get(student=user).supervisor_mode, "parent")
+        self.assertEqual(SupervisorProfile.objects.get(user=user).relationship, "parent")
         response, _ = self.register(supervisor_body(email="other@example.com", pronouns="she/her"))
         self.assertEqual(User.objects.get(email="other@example.com").pronouns, "she/her")
 
@@ -166,8 +170,10 @@ class SupervisorRegistrationTests(RegistrationSetup, TestCase):
         self.assertEqual(changed.status_code, 409)
         self.assertEqual(User.objects.filter(email="teacher@example.com").count(), 1)
 
+    @patch("apps.users.views.REGISTRATION_PER_IP_LIMIT", 2)
     def test_each_registration_counts_toward_the_per_ip_limit(self):
-        for index in range(REGISTRATION_PER_IP_LIMIT):
+        # Confirming its email isn't a second one.
+        for index in range(2):
             response, _ = self.register(supervisor_body(email=f"teacher{index}@example.com"))
             self.assertEqual(response.status_code, 201, response.data)
         response, _ = self.register(supervisor_body(email="one-more@example.com"))
@@ -245,6 +251,21 @@ class SupervisorPhotoTests(RegistrationSetup, TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         user = User.objects.get(email="teacher@example.com")
         self.assertEqual(user.profile_image_content_type, "image/png")
+        self.assertTrue(get_profile_image_storage().exists(user.profile_image_key))
+
+    def test_a_mentors_is_too_with_their_pronouns(self):
+        Roles.objects.get_or_create(role_name="mentor")
+        photo = self.photo()
+        metadata = {"name": "portrait.png", "type": "image/png", "size": photo.size}
+        body = mentor_body(profilePhoto=metadata, pronouns="Other", pronounsOther="xe/xem")
+
+        self.assertIn("mentor.profilePhoto", self.upload(body, {}).data["fields"])
+        self.assertEqual(self.upload(body, {"supervisor": self.photo()}).status_code, 400)
+        response = self.upload(body, {"mentor": photo})
+
+        self.assertEqual(response.status_code, 201, response.data)
+        user = User.objects.get(email="jordan.ng@uni.example.test")
+        self.assertEqual((user.pronouns, user.profile_image_content_type), ("xe/xem", "image/png"))
         self.assertTrue(get_profile_image_storage().exists(user.profile_image_key))
 
     def test_only_a_real_image_in_its_own_field(self):

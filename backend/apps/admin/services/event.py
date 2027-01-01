@@ -379,7 +379,8 @@ def update_event(id_str: str, data: Dict[str, Any]) -> EventResponseDict:
         return {"msg": "Invalid event id", "data": None}
 
     try:
-        event = Events.objects.get(id=event_id)
+        # Not a past year's, archived by Start new year: to look at only.
+        event = Events.objects.get(id=event_id, archived_at__isnull=True)
     except Events.DoesNotExist:
         return {"msg": "Event not found", "data": None}
 
@@ -459,7 +460,8 @@ def delete_event(id_str: str, initiated_by=None) -> EventResponseDict:
         return {"msg": "Invalid event id", "data": None}
 
     try:
-        event = Events.objects.get(id=event_id)
+        # Not a past year's, archived by Start new year: to look at only.
+        event = Events.objects.get(id=event_id, archived_at__isnull=True)
     except Events.DoesNotExist:
         return {"msg": "Event not found", "data": None}
 
@@ -610,6 +612,8 @@ def create_event_rsvp(id_str: str, data: Dict[str, Any]) -> EventResponseDict:
     event_id = _to_event_id(id_str)
     if not event_id:
         return {"msg": "Invalid event id", "data": None}
+    if Events.objects.filter(id=event_id, archived_at__isnull=False).exists():
+        return {"msg": "Event not found", "data": None}
 
     rsvp_status = data.get("rsvpStatus") or data.get("rsvp_status")
     if rsvp_status not in EventRsvp.RsvpStatus.values:
@@ -671,7 +675,7 @@ def update_event_rsvp(rsvp_id_str: str, data: Dict[str, Any]) -> EventResponseDi
         return {"msg": f"Invalid RSVP status: {rsvp_status}", "data": None}
 
     try:
-        rsvp = EventRsvp.objects.get(id=rsvp_id)
+        rsvp = EventRsvp.objects.get(id=rsvp_id, event__archived_at__isnull=True)
         _, rsvp, _ = set_event_rsvp(rsvp.user_id, rsvp.event_id, rsvp_status)
 
         user = User.objects.filter(id=rsvp.user_id).first()

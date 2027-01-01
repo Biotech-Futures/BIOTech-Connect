@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createRegistrationForms } from '@/registration/registration'
+import { createRegistrationForms, parseRegistrationCsv, registrationCsvTemplate } from '@/registration/registration'
 import {
   configuredRegistrationGateway,
   createHttpRegistrationGateway,
@@ -30,6 +30,30 @@ afterEach(() => {
 })
 
 describe('HTTP registration gateway', () => {
+  it.each([
+    ['student_individual', 'studentIndividual.student', 'students.0'],
+    ['student_team', 'studentTeam.creator', 'students.0'],
+    ['mentor', 'mentor', 'mentor'],
+    ['supervisor', 'supervisor', 'supervisor'],
+  ] as const)('sends the photo of whoever is registering beside a %s request', async (journey, prefix, part) => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => response({ error: 'Stop here.' }, 400))
+    const photo = new File(['photo'], 'me.png', { type: 'image/png' })
+    const gateway = createHttpRegistrationGateway({ endpoint, ensureCsrf, fetchImpl })
+
+    await gateway.submit(buildRegistrationRequest(journey, createRegistrationForms()), {
+      idempotencyKey: retryKey,
+      attachments: { [prefix]: photo },
+    })
+
+    const init = fetchImpl.mock.calls[0]![1]!
+    const body = init.body as FormData
+    expect([...body.keys()].sort()).toEqual(['request', part].sort())
+    expect((body.get(part) as File).name).toBe('me.png')
+    expect(JSON.parse(String(body.get('request'))).journey).toBe(journey)
+    // The browser names the parts' boundary itself.
+    expect(new Headers(init.headers).has('Content-Type')).toBe(false)
+  })
+
   it('sends JSON with an invitation and a stable retry key', async () => {
     const request = buildRegistrationRequest('student_individual', createRegistrationForms())
     const fetchImpl = vi.fn<typeof fetch>(async () =>
@@ -54,6 +78,36 @@ describe('HTTP registration gateway', () => {
       expect(headers.get('Idempotency-Key')).toBe(retryKey)
       expect(headers.get('X-Registration-Invitation')).toBe('signed-token')
     }
+  })
+  it('is asked for the code emailed to them, then sends the same request with it', async () => {
+    const request = buildRegistrationRequest('student_individual', createRegistrationForms())
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ confirmEmail: { email: 'a@example.com', sent: true, resendIn: 60 } }), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    const gateway = createHttpRegistrationGateway({ endpoint, fetchImpl, ensureCsrf })
+    expect(await gateway.submit(request, { idempotencyKey: retryKey })).toEqual({
+      ok: false,
+      message: 'Confirm your email to finish registering.',
+      confirmEmail: { email: 'a@example.com', sent: true, resendIn: 60 },
+    })
+    await gateway.submit(request, { idempotencyKey: retryKey, emailCode: '123456' })
+    const [first, second] = fetchImpl.mock.calls.map(([, init]) => init!)
+    expect((first!.headers as Headers).has('X-Registration-Code')).toBe(false)
+    expect((second!.headers as Headers).get('X-Registration-Code')).toBe('123456')
+    expect((second!.headers as Headers).get('Idempotency-Key')).toBe(retryKey)
+    expect(second!.body).toBe(first!.body)
+  })
+  it('does not take any other 202 for a saved registration', async () => {
+    const request = buildRegistrationRequest('student_individual', createRegistrationForms())
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response('{}', { status: 202 }))
+    const gateway = createHttpRegistrationGateway({ endpoint, fetchImpl, ensureCsrf })
+    const result = await gateway.submit(request, { idempotencyKey: retryKey })
+    expect(result.ok).toBe(false)
+    expect(result).not.toHaveProperty('confirmEmail')
   })
   it("keeps a supervisor's receipt's password token", async () => {
     const request = buildRegistrationRequest('supervisor', createRegistrationForms())
@@ -343,6 +397,8 @@ describe('HTTP registration gateway', () => {
       category: 'valid',
       issues: [],
       values: {
+        group: '',
+        group_interests: '',
         first_name: 'Alex',
         last_name: 'Student',
         email: `csv${index}@example.test`,
@@ -362,6 +418,36 @@ describe('HTTP registration gateway', () => {
       fieldErrors: {
         'supervisorCsv.rows.1.guardian.email': 'Invalid guardian email.',
       },
+    })
+  })
+
+  it("checks a spreadsheet without submitting it: only what's to correct or confirm comes back", async () => {
+    const forms = createRegistrationForms()
+    forms.supervisorCsv.rows = parseRegistrationCsv(
+      `${registrationCsvTemplate()},,Alex,Lee,alex@example.test,University of Sydney,10,Australia,NSW,,,,\r\n`,
+    ).rows
+    const request = buildRegistrationRequest('supervisor_csv', forms)
+    const warning = { code: 'university_school', field: 'students.0.school', message: 'Check it.' }
+    const overrideField = 'students.0.overrides.ConfirmSchoolOverride'
+    const answers = [
+      response({ error: 'Check.', warnings: [{ ...warning, override_field: overrideField }] }, 400),
+      response({ error: 'Taken.', fields: { 'students.0.email': ['Taken.'] } }, 400),
+      response({ ok: true }),
+      response({ error: 'Registration is closed.' }, 400),
+    ]
+    const fetchImpl = vi.fn<typeof fetch>(async () => answers.shift()!)
+    const gateway = createHttpRegistrationGateway({ endpoint, ensureCsrf, fetchImpl })
+    const check = () => gateway.checkRegistration!(request, { overrides: { [overrideField]: true } })
+
+    expect((await check())?.warnings).toEqual([
+      { code: 'university_school', field: 'supervisorCsv.rows.0.school', overrideField, message: 'Check it.' },
+    ])
+    expect((await check())?.fieldErrors).toEqual({ 'supervisorCsv.rows.0.email': 'Taken.' })
+    // Nothing wrong, or nothing to do with the rows: Submit says.
+    expect([await check(), await check()]).toEqual([null, null])
+    expect(fetchImpl.mock.calls.map(([url]) => String(url))).toEqual(Array(4).fill(`${endpoint}?check=1`))
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]!.body)).payload.students[0].overrides).toEqual({
+      ConfirmSchoolOverride: true,
     })
   })
 

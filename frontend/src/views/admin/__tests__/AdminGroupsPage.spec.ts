@@ -35,7 +35,7 @@ const createdGroup = {
 
 const renamedGroupA = { ...groupA, name: 'Renamed Group' }
 
-const fetchMockFor = (groups: unknown[], totalCount = groups.length) =>
+const fetchMockFor = (groups: unknown[], totalCount = groups.length, pastYears?: number[]) =>
   vi.fn().mockImplementation((url: string, init?: RequestInit) => {
     const method = (init?.method || 'GET').toUpperCase()
     let payload: Record<string, unknown>
@@ -54,8 +54,11 @@ const fetchMockFor = (groups: unknown[], totalCount = groups.length) =>
       status = 201
     } else if (method === 'PUT' && url.includes('/group/')) {
       payload = { msg: 'Group updated successfully', data: renamedGroupA }
+    } else if (method === 'GET' && /[?&]year=/.test(url)) {
+      const year = /[?&]year=(\d+)/.exec(url)![1]
+      payload = { msg: 'ok', data: { items: [{ ...groupA, name: `Group of ${year}` }], total: 1, page: 1, limit: 25, has_more: false, past_years: pastYears } }
     } else if (method === 'GET' && url.includes('/group/')) {
-      payload = { msg: 'ok', data: { items: groups, total: totalCount, page: 1, limit: 25, has_more: totalCount > groups.length } }
+      payload = { msg: 'ok', data: { items: groups, total: totalCount, page: 1, limit: 25, has_more: totalCount > groups.length, past_years: pastYears } }
     } else {
       payload = {}
     }
@@ -88,6 +91,41 @@ afterEach(() => {
 })
 
 describe('AdminGroupsPage', () => {
+  it("looks back at a past year's groups from inside the table, to rename but not open", async () => {
+    vi.stubGlobal('fetch', fetchMockFor([groupB], 1, [2026, 2025]))
+    wrapper = mount(AdminGroupsPage)
+    await flushPromises()
+    const page = wrapper
+    const button = page.get('.data-table-search-side [data-test="past-groups"]')
+    expect(button.text()).toBe('Past Years')
+
+    await button.trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('Group of 2026')
+    expect(page.text()).toContain('Grace Hopper')
+    expect(page.text()).not.toContain('BTF2')
+    expect(page.get('tbody').text()).not.toContain('Open')
+    await page.findAll('tbody button').find((button) => button.text() === 'Rename')!.trigger('click')
+    await flushPromises()
+    const save = [...document.body.querySelectorAll('button')].find((button) => button.textContent!.trim() === 'Save')!
+    save.click()
+    await flushPromises()
+    const put = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PUT')!
+    expect(String(put[0])).toContain('/group/1/?year=2026')
+    expect(page.get('[data-test="past-groups"]').text()).toBe('This Year')
+    expect(page.find('table input[type="checkbox"]').exists()).toBe(false)
+
+    await pickAppSelect(page, '#group-year-filter', '2025')
+    await flushPromises()
+    expect(page.text()).toContain('Group of 2025')
+
+    expect(page.get('[data-test="past-groups"]').text()).toBe('This Year')
+    await page.get('[data-test="past-groups"]').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('BTF2')
+    expect(page.find('#group-year-filter').exists()).toBe(false)
+  })
+
   it('applies the unmatched mentor filter from a deep link', async () => {
     routeState.query = { mentorStatus: 'unmatched', search: 'BTF2' }
     const fetchMock = fetchMockFor([groupB])

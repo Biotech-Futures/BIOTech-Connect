@@ -1,3 +1,5 @@
+from unittest import mock
+
 from django.test import TestCase
 
 # Create your tests here.
@@ -15,6 +17,7 @@ from apps.groups.models import (
     GroupMembership,
     Groups,
 )
+from apps.management.models import ChallengeYear
 from apps.resources.models import RoleAssignmentHistory, Roles
 from apps.users.models import AdminScope
 
@@ -1319,6 +1322,69 @@ class EventWhenFilterTests(APITestCase):
         r = self.client.get("/events/v1/?when=garbage")
         ids = {row["id"] for row in r.data["results"]}
         self.assertNotIn(self.past.id, ids)
+
+
+class EventYearTests(APITestCase):
+    """An admin's Past, for an earlier challenge year: its events as Start new
+    year archived them, to look at only."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(email="years@t.com", password="pw", is_staff=True)
+        AdminScope.objects.create(user=self.admin)
+        self.student = User.objects.create_user(email="year-student@t.com", password="pw")
+        now = timezone.now()
+        ChallengeYear.objects.create(year=2027)
+
+        def event(name, days, **fields):
+            start = now + timezone.timedelta(days=days)
+            return Events.objects.create(
+                event_name=name, location="Hall", start_datetime=start,
+                ends_datetime=start + timezone.timedelta(hours=1), **fields,
+            )
+
+        away = {"deleted_at": now, "archived_at": now}
+        self.old = event("Old", -60, year=2026, **away)
+        # Its date hadn't come when the new year started.
+        self.old_later = event("Old, later", 20, year=2026, **away)
+        self.binned = event("Deleted by hand", -50, year=2026, deleted_at=now)
+        self.new = event("New", -1)
+        self.client.force_authenticate(user=self.admin)
+
+    def _ids(self, query):
+        response = self.client.get(f"/events/v1/?{query}")
+        self.assertEqual(response.status_code, 200, response.data)
+        return [row["id"] for row in response.data["results"]]
+
+    def test_an_event_takes_the_challenge_year_its_made_in(self):
+        self.assertEqual(self.new.year, 2027)
+
+    def test_an_admin_sees_a_past_years_events_newest_first(self):
+        self.assertEqual(
+            self._ids("when=past&year=2026&ordering=-start_datetime"), [self.old_later.id, self.old.id],
+        )
+        self.assertEqual(self._ids("when=past&year=2027"), [self.new.id])
+
+    def test_without_a_year_nothing_archived_shows(self):
+        self.assertEqual(self._ids("when=past"), [self.new.id])
+        self.assertEqual(self._ids("when=past&year=last"), [self.new.id])
+
+    def test_the_years_to_choose_from(self):
+        response = self.client.get("/events/v1/years/")
+        self.assertEqual(response.data, {"current": 2027, "years": [2027, 2026]})
+
+    def test_an_archived_event_opens_but_cant_be_changed(self):
+        url = f"/events/v1/{self.old.id}/"
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.client.patch(url, {"event_name": "X"}, format="json").status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        self.assertEqual(self.client.get(f"/events/v1/{self.binned.id}/").status_code, 404)
+
+    def test_only_admins_can_look_back(self):
+        self.client.force_authenticate(user=self.student)
+        with mock.patch("apps.management.pages_visibility.pages_shown_to", return_value=True):
+            self.assertEqual(self._ids("when=past&year=2026"), [self.new.id])
+            self.assertEqual(self.client.get("/events/v1/years/").status_code, 403)
+            self.assertEqual(self.client.get(f"/events/v1/{self.old.id}/").status_code, 404)
 
 
 class EventTargetingTests(APITestCase):

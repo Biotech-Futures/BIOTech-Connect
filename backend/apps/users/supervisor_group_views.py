@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import permissions, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -54,7 +55,10 @@ def _registered_by(group) -> str:
     registered it) or "members" (its students did); "" for one made later, on
     My Groups or by an admin. My Groups' Waiting Area keeps the first two, and
     their students' places in them, even once made BIOTech groups (placed)."""
-    if not RegistrationSubmission.objects.filter(group=group).exists():
+    if not (
+        RegistrationSubmission.objects.filter(group=group).exists()
+        or RegistrationStudent.objects.filter(group=group).exists()
+    ):
         return ""
     return "members" if group.formed_by == Groups.FormedBy.MEMBERS else "supervisor"
 
@@ -206,9 +210,11 @@ class SupervisedGroupsPlaceView(APIView):
         own = StudentProfile.objects.filter(supervisor_id=request.user.id).values("user_id")
         grouped = GroupMembership.objects.filter(left_at__isnull=True, membership_role=student_role).values("user_id")
         returned: dict[int, list[int]] = {}
-        for user_id, group_id in RegistrationStudent.objects.filter(
-            student_id__in=own, submission__group_id__in=list(owned),
-        ).exclude(student_id__in=grouped).values_list("student_id", "submission__group_id"):
+        for user_id, group_id in RegistrationStudent.objects.annotate(
+            registered_group=Coalesce("group_id", "submission__group_id"),
+        ).filter(
+            student_id__in=own, registered_group__in=list(owned),
+        ).exclude(student_id__in=grouped).values_list("student_id", "registered_group"):
             returned.setdefault(group_id, []).append(user_id)
 
         now = timezone.now()

@@ -11,18 +11,24 @@ from apps.chat.models import Messages
 from apps.users.models import UserInterest, AreasOfInterest
 from apps.audit.services import log_audit_event
 
+from .past_years import in_group, people_of, then_in_group, this_years_people
 
-def get_mentor_list(requesting_user=None) -> List[Dict[str, Any]]:
+
+def get_mentor_list(
+    requesting_user=None, year: Optional[int] = None, this_year: bool = False,
+) -> List[Dict[str, Any]]:
     """
     Fetch all mentors with their assignment counts, certificates, interests, and last message info.
-    
+    ``year`` keeps to an earlier challenge year's, counting the groups they had
+    then; ``this_year`` leaves out those of one who haven't come back.
+
     Returns:
         List of mentor dictionaries with full profile information
     """
     # 1. Count currently assigned groups per mentor
     assigned_count_rows = (
         GroupMembership.objects
-        .filter(left_at__isnull=True)
+        .filter(in_group() if year is None else then_in_group(year))
         .filter(user__mentorprofile__isnull=False)
         .values('user_id')
         .annotate(count=Count('id'))
@@ -38,6 +44,10 @@ def get_mentor_list(requesting_user=None) -> List[Dict[str, Any]]:
         MentorProfile.objects
         .select_related('user', 'user__country')
     )
+    if year is not None:
+        mentor_qs = mentor_qs.filter(user__in=User.objects.filter(people_of(year)))
+    elif this_year:
+        mentor_qs = mentor_qs.filter(user__in=User.objects.filter(this_years_people()))
     mentor_rows = (
         mentor_qs
         .values(

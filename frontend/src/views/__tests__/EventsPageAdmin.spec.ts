@@ -101,6 +101,7 @@ describe('EventsPage - Admin Integration & Role Access', () => {
     } as any)
 
     vi.spyOn(eventsApi, 'fetchMyEventRsvps').mockResolvedValue({} as any)
+    vi.spyOn(eventsApi, 'fetchEventYears').mockResolvedValue({ current: 2027, years: [2027, 2026] })
 
     vi.spyOn(adminApi, 'fetchAdminEventMetaRoles').mockResolvedValue([
       { id: 1, roleName: 'student' },
@@ -176,6 +177,43 @@ describe('EventsPage - Admin Integration & Role Access', () => {
     await flushPromises()
     return wrapper
   }
+
+  const openTab = async (page: VueWrapper, label: string) => {
+    await page.findAll('[role="tab"]').find((tab) => tab.text() === label)!.trigger('click')
+    await flushPromises()
+  }
+
+  it('lets an admin pick an earlier year next to Past, to look at only', async () => {
+    useAuthStore().user = adminUser
+    const page = await mountPage()
+    expect(page.find('[data-test="event-year"]').exists()).toBe(false)
+
+    await openTab(page, 'Past')
+    expect(page.find('[data-test="event-year"]').exists()).toBe(true)
+    // This year's Past is as it was.
+    expect(vi.mocked(eventsApi.fetchEvents).mock.calls.at(-1)![0]).not.toHaveProperty('year')
+    expect(page.find('.event-card-menu').exists()).toBe(true)
+
+    vi.mocked(eventsApi.fetchEvents).mockResolvedValue({
+      results: [{ ...mockEvent1, ends_datetime: '2099-01-01T00:00:00Z', deleted_at: '2026-12-29T00:20:00Z' }],
+      next: null
+    })
+    await pickAppSelect(page, '[data-test="event-year"]', '2026')
+    await flushPromises()
+    expect(vi.mocked(eventsApi.fetchEvents).mock.calls.at(-1)![0]).toMatchObject({ when: 'past', year: 2026 })
+    expect(page.findAll('.event-card')).toHaveLength(1)
+    expect(page.find('.event-card-menu').exists()).toBe(false)
+    expect(page.find('.event-card-checkbox').exists()).toBe(false)
+    expect(page.findAll('.rsvp-choice').every((choice) => choice.attributes('disabled') !== undefined)).toBe(true)
+  })
+
+  it("doesn't offer the years to anyone else", async () => {
+    useAuthStore().user = studentUser
+    const page = await mountPage()
+    await openTab(page, 'Past')
+    expect(page.find('[data-test="event-year"]').exists()).toBe(false)
+    expect(eventsApi.fetchEventYears).not.toHaveBeenCalled()
+  })
 
   const mountEventForm = async (props: {
     modelValue: boolean

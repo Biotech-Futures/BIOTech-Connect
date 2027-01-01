@@ -336,14 +336,17 @@ class ProfilePageFieldsTests(TestCase):
         self.assertIsNone(data["supervisor_school_name"])
 
     def test_supervisor_sees_their_own_school_name(self):
-        sup_user, _ = self._make_supervisor(
+        sup_user, profile = self._make_supervisor(
             email="myschool@example.com",
             first_name="Sue",
             last_name="Perv",
             school_name="River High",
         )
+        profile.relationship = "parent"
+        profile.save(update_fields=["relationship"])
         data = self._serialize(sup_user)
         self.assertEqual(data["supervisor_school_name"], "River High")
+        self.assertEqual(data["supervisor_relationship"], "parent")
         # The student-only fields stay null for a supervisor account.
         self.assertIsNone(data["supervisor_name"])
         self.assertIsNone(data["supervisor_email"])

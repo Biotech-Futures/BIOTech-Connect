@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.db import models
 
+from apps.groups.models.groups import default_group_year
+
 
 class Events(models.Model):
     class EventTypeChoices(models.TextChoices):
@@ -27,6 +29,8 @@ class Events(models.Model):
     event_timezone = models.CharField(max_length=50, default='UTC')
     location = models.CharField(max_length=255, blank=True, null=True)
     host_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    # The challenge year it's from, as a group's is: its dates can be in the next.
+    year = models.PositiveSmallIntegerField(default=default_group_year)
     deleted_at = models.DateTimeField(default=None, blank=True, null=True)
     # When Start new year archived it (Management > New Year), with
     # ``deleted_at`` set too: out of sight as a deleted event is, but told

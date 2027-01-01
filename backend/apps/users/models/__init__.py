@@ -13,6 +13,7 @@ from .supervisor_profile import SupervisorProfile
 from .user import User, UserManager
 from .user_interest import UserInterest
 from .registration import RegistrationInvitation, RegistrationStudent, RegistrationSubmission, RegistrationWindow
+from .registration_email_code import RegistrationEmailCode
 
 __all__ = [
     'AdminProfile',
@@ -33,6 +34,7 @@ __all__ = [
     'User',
     'UserManager',
     'UserInterest',
+    'RegistrationEmailCode',
     'RegistrationInvitation',
     'RegistrationStudent',
     'RegistrationSubmission',

@@ -85,6 +85,7 @@ interface AnnouncementApiItem {
 
 interface AnnouncementListResponse {
   results?: AnnouncementApiItem[]
+  next?: string | null
 }
 
 const normalizeAudienceValue = (value?: string | null) =>
@@ -388,23 +389,43 @@ export async function fetchMyGroups(userId: number | string | null): Promise<Use
     .filter((g) => Number.isFinite(g.id) && g.id > 0)
 }
 
+/** The earlier challenge years with announcements, newest first (admins). */
+export async function fetchPastAnnouncementYears(): Promise<number[]> {
+  const response = await fetch(`${API_BASE_URL}/announcements/v1/past-years/`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: buildSessionHeaders({ headers: { Accept: 'application/json' } })
+  })
+  if (!response.ok) throw await apiErrorFromResponse(response)
+  return response.json()
+}
+
 export function useAnnouncements() {
   const announcements = ref<Announcement[]>([])
   const isLoading = ref(true)
   const error = ref<LoadFailure | null>(null)
 
-  async function load() {
+  /** Every announcement; for an admin, ``year`` gives that earlier challenge year's. */
+  async function load(year: number | null = null) {
     isLoading.value = true
     error.value = null
     try {
-      const response = await fetch(LIST_ENDPOINT, {
-        method: 'GET',
-        credentials: 'include',
-        headers: buildSessionHeaders({ headers: { Accept: 'application/json' } })
-      })
-      if (!response.ok) throw await apiErrorFromResponse(response)
-      const data = (await response.json()) as AnnouncementApiItem[] | AnnouncementListResponse
-      announcements.value = extractCollection(data).map(normalizeAnnouncement).sort(compareByDateDesc)
+      const items: AnnouncementApiItem[] = []
+      let url: string | null = year ? `${LIST_ENDPOINT}&year=${year}` : LIST_ENDPOINT
+      while (url) {
+        const response: Response = await fetch(url, {
+          method: 'GET',
+          credentials: 'include',
+          headers: buildSessionHeaders({ headers: { Accept: 'application/json' } })
+        })
+        if (!response.ok) throw await apiErrorFromResponse(response)
+        const data = (await response.json()) as AnnouncementApiItem[] | AnnouncementListResponse
+        items.push(...extractCollection(data))
+        // The next page on our own address: the server's link can name another.
+        const next: string | null | undefined = Array.isArray(data) ? null : data?.next
+        url = next ? `${url.split('?')[0]}${new URL(next, url).search}` : null
+      }
+      announcements.value = items.map(normalizeAnnouncement).sort(compareByDateDesc)
     } catch (e) {
       console.error('Failed to load announcements:', e)
       announcements.value = []

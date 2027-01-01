@@ -53,7 +53,7 @@ afterEach(() => {
 })
 
 describe('admin registration', () => {
-  it('chooses the students’ supervisor by email, before Student 1, and sends it', async () => {
+  it('chooses the students’ supervisor by email, before the student, and sends it', async () => {
     const send = vi.fn<RegistrationGateway['submit']>().mockResolvedValue({
       ok: true,
       receipt: { referenceCode: 'R', journey: 'supervisor_individual', studentCount: 1, submittedAt: '2026-10-18T00:00:00Z' },
@@ -64,9 +64,9 @@ describe('admin registration', () => {
     setup.journey = 'supervisor_individual'
     await flushPromises()
 
-    // The supervisor's email only (no names), then Student 1.
+    // The supervisor's email only (no names), then the student.
     expect(wrapper.find('#admin-supervisor-first').exists()).toBe(false)
-    expect(wrapper.get('.student-entry__heading h3').text()).toBe('Student 1')
+    expect(wrapper.get('.student-entry__heading h3').text()).toBe('Student')
     const search = wrapper.get('#admin-supervisor-email')
     await search.setValue('sam@')
     await search.trigger('focus')
@@ -99,6 +99,39 @@ describe('admin registration', () => {
     expect(send).toHaveBeenCalledOnce()
     expect(send.mock.calls[0]![1]!.supervisorEmail).toBe('sam@school.test')
     wrapper.unmount()
+  })
+
+  it("offers the chosen supervisor's groups to put the student in", async () => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => {
+      if (!String(url).includes('/registration/groups/')) return new Response('{}')
+      asked.push(new URL(String(url)).searchParams.get('supervisor') ?? '')
+      return new Response(JSON.stringify([{ id: 7, name: 'BTF07', students: 2, full: false, interests: [] }]))
+    }))
+    const wrapper = mountAdmin({ submit: vi.fn() })
+    try {
+      await flushPromises()
+      const setup = wrapper.vm as unknown as Setup
+      setup.journey = 'supervisor_individual'
+      await flushPromises()
+      const picker = () =>
+        wrapper.findAllComponents({ name: 'AppSelect' }).find((select) => select.props('id') === 'supervisorIndividual-groupId')!
+      expect(picker().props()).toMatchObject({ disabled: true, placeholder: 'Choose a supervisor first' })
+      expect(asked).toEqual([])
+      // One suggested, then one typed in full that the suggestions leave out.
+      for (const email of ['sam@school.test', 'away@school.test']) {
+        await wrapper.get('#admin-supervisor-email').setValue(email)
+        await flushPromises()
+        expect(asked.at(-1)).toBe(email)
+        expect(picker().props()).toMatchObject({ disabled: false, placeholder: 'Select a group' })
+      }
+      await wrapper.get('#admin-supervisor-email').setValue('')
+      await flushPromises()
+      expect(picker().props('disabled')).toBe(true)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
   })
 
   it.each(['failed', 'empty', 'loading', 'omitted'])('validates manually entered emails on the server when the list is %s', async (state) => {

@@ -1,4 +1,4 @@
-// The profile photos an admin can give a user, as the backend checks them
+// The profile photos the site takes, as the backend checks them
 // (apps.users.profile_images): PNG, JPEG or WebP, under 5 MB.
 
 const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp']

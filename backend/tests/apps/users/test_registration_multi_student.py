@@ -50,6 +50,10 @@ def batch(journey, count=None, *, offset=0):
             partial=journey == "student_team" and index > 0, grouped=grouped,
         ) for index in range(count)
     ]
+    if journey != "student_individual":
+        # Asked only of the one registering themselves (apps.users.pronouns).
+        for other in students[1 if journey == "student_team" else 0:]:
+            other["pronouns"] = ""
     payload = {"students": students, "source": {"method": journey}}
     if journey in {"student_individual", "student_team"}:
         original = request_body()["payload"]
@@ -124,6 +128,35 @@ class MultiStudentTests(MultiStudentSetup, TestCase):
         # active, with a password still to set.
         teacher = User.objects.get(email="teacher@example.com")
         self.assertEqual((teacher.account_status, teacher.has_usable_password()), (User.AccountStatus.ACTIVE, False))
+
+    def test_a_students_new_group_needs_its_interests(self):
+        body = batch("student_team")
+        body["payload"]["group"]["interests"] = []
+
+        refused = self.post_batch(body)
+
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.data["fields"], {"students.0.interests": ["Choose at least one group interest."]})
+        # As the page sends them: each member's own.
+        body["payload"]["students"][0]["interests"] = ["Biotechnology"]
+        self.assertEqual(self.post_batch(body).status_code, 201)
+
+    def test_a_groups_interests_are_saved_for_every_member(self):
+        # As the page sends them: the group's, with each of its members.
+        for offset, journey in ((0, "student_team"), (10, "supervisor_group")):
+            body = batch(journey, 4, offset=offset)
+            if journey == "student_team":
+                body["payload"]["group"] = {}
+            for student in body["payload"]["students"]:
+                student["interests"] = ["Biotechnology", "Engineering"]
+            response = self.post_batch(body)
+            self.assertEqual(response.status_code, 201, response.data)
+            for student in body["payload"]["students"]:
+                with self.subTest(journey=journey, email=student["email"]):
+                    saved = UserInterest.objects.filter(user__email=student["email"])
+                    self.assertEqual(
+                        set(saved.values_list("interest__interest_desc", flat=True)), {"Biotechnology", "Engineering"},
+                    )
 
     def test_group_interests_and_memberships_are_real_not_personal_interest_copies(self):
         body = batch("supervisor_group", 5)

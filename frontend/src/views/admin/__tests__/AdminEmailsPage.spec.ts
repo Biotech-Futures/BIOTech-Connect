@@ -5,6 +5,7 @@ import AdminEmailsPage from '@/views/admin/AdminEmailsPage.vue'
 import ConfirmDialog from '@/components/admin/ConfirmDialog.vue'
 import EmailEditor from '@/components/admin/emails/EmailEditor.vue'
 import {
+  fetchFailedEmailChecks,
   fetchSystemEmailAlwaysOn,
   fetchSystemEmailLog,
   fetchSystemEmailMailApi,
@@ -25,6 +26,7 @@ import { formatShortDateTime, formatStatementTime } from '@/utils/date'
 import { appSelectLabels, appSelectText, pickAppSelect } from '@/__tests__/appSelect'
 
 vi.mock('@/utils/adminAPI', () => ({
+  fetchFailedEmailChecks: vi.fn(),
   fetchSystemEmailAlwaysOn: vi.fn(),
   fetchSystemEmailLog: vi.fn(),
   fetchSystemEmailMailApi: vi.fn(),
@@ -405,6 +407,40 @@ describe('AdminEmailsPage', () => {
       return wrapper
     }
 
+    it('lists the email checks that failed, under All emails', async () => {
+      vi.mocked(fetchFailedEmailChecks).mockResolvedValue({
+        configured: true,
+        failures: [{ at: '2026-12-28T10:42:00Z', reason: 'The key was refused', key: 'Free' }]
+      })
+      const wrapper = await mountPage()
+      // Only among the failures, not where emails are edited.
+      expect(wrapper.find('[data-test="email-checks"]').exists()).toBe(false)
+      await wrapper.find('[data-test="emails-log"]').trigger('click')
+      await flushPromises()
+      const items = wrapper.findAll('.email-type-list__item').slice(0, 2).map((item) => item.text())
+      expect(items).toEqual(['All emails', 'QuickEmailVerification'])
+      // On All emails too, after the emails.
+      const panel = wrapper.get('[data-test="emails-log-panel"]')
+      expect(panel.text()).toContain('The key was refused')
+      expect(panel.text().indexOf('jin@seed.test')).toBeLessThan(panel.text().indexOf('The key was refused'))
+
+      await wrapper.get('[data-test="email-checks"]').trigger('click')
+      await flushPromises()
+      const row = wrapper.get('[data-test="email-check-log"] tbody tr')
+      expect(row.findAll('td').map((cell) => cell.text())).toEqual([
+        formatStatementTime('2026-12-28T10:42:00Z'), 'The key was refused', 'Free'
+      ])
+
+      // Back to the emails, then with no key set, and none failed.
+      await wrapper.get('[data-test="all-emails"]').trigger('click')
+      vi.mocked(fetchFailedEmailChecks).mockResolvedValue({ configured: false, failures: [] })
+      await wrapper.get('[data-test="email-checks"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="email-check-log"]').text()).toBe("No key is set, so emails aren't being checked.")
+      await wrapper.get('[data-test="all-emails"]').trigger('click')
+      expect(wrapper.find('[data-test="email-check-log"]').exists()).toBe(false)
+    })
+
     it('is a green button that swaps the editor for the log, and back', async () => {
       const wrapper = await mountPage()
       const button = wrapper.find('[data-test="emails-log"]')
@@ -771,15 +807,20 @@ describe('AdminEmailsPage', () => {
   it("groups Registration's emails by who registered", async () => {
     // As the registry lists them.
     const keys = [
+      'registration_code',
       'registration_student',
       'registration_group',
       'registration_mentor',
       'registration_new_supervisor',
+      'registration_by_teammate',
+      'registration_by_teammate_returning',
       'registration_named_supervisor',
       'registration_by_supervisor',
+      'registration_by_supervisor_returning',
       'registration_supervisor',
       'supervisor_registration_status',
       'registration_by_admin',
+      'registration_by_admin_returning',
       'guardian_details_request'
     ]
     vi.mocked(fetchSystemEmailTemplates).mockResolvedValue(keys.map((key) => buildTemplate({ key, name: key })))
@@ -788,15 +829,19 @@ describe('AdminEmailsPage', () => {
     expect(items).toEqual([
       'Registration',
       'Self',
-      ...keys.slice(0, 4),
+      ...keys.slice(0, 5),
       'Registered',
+      'registration_by_teammate',
+      'registration_by_teammate_returning',
       'registration_named_supervisor',
       'Registered',
       'registration_by_supervisor',
+      'registration_by_supervisor_returning',
       'registration_supervisor',
       'supervisor_registration_status',
       'Registered',
       'registration_by_admin',
+      'registration_by_admin_returning',
       'Guardians',
       'guardian_details_request'
     ])
@@ -988,6 +1033,27 @@ describe('AdminEmailsPage', () => {
     await flushPromises()
 
     expect(testSendSystemEmailTemplate).toHaveBeenCalledWith('password_reset', { to: 'tester@example.com' })
+  })
+
+  it("test sends a registration's code, with no lock on it", async () => {
+    vi.mocked(fetchSystemEmailTemplates).mockResolvedValue([
+      buildTemplate({ key: 'registration_code', name: 'Confirm your email' })
+    ])
+    vi.mocked(fetchSystemEmailTestRecipients).mockResolvedValue([{ value: '3', label: '(BTF3) Cai Chen' }])
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-test="send-direct"]').text()).toContain('Its code stays a sample')
+    const control = wrapper.find('[data-test="test-email"]')
+    await control.find('.email-editor__test-to').setValue('tester@example.com')
+    const send = control.findAll('button').find((button) => button.text() === 'Send Test')!
+    // No lock on it anywhere: it can be switched off.
+    expect(wrapper.find('.fa-lock').exists()).toBe(false)
+    expect(wrapper.get('.email-editor__switch input').attributes('disabled')).toBeUndefined()
+    await send.trigger('click')
+    await flushPromises()
+    expect(testSendSystemEmailTemplate).toHaveBeenCalledWith(
+      'registration_code',
+      expect.objectContaining({ to: 'tester@example.com' })
+    )
   })
 
   it('loads the list again for each email picked', async () => {

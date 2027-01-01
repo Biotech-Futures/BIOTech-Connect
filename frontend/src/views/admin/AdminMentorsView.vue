@@ -27,6 +27,7 @@
       search-placeholder="Name or email"
       two-line-rows
       :page-size="DATA_TABLE_ALL"
+      :selectable="!isPast"
       :selected="[...selectedIds]"
       :sort="sortState"
       v-model:search="searchInput"
@@ -44,11 +45,22 @@
             :options="CAPACITY_OPTIONS"
           />
         </label>
+        <div v-if="isPast" class="table-filter-field">
+          <label class="table-filter-label" for="people-year-filter">Year</label>
+          <AppSelect
+            id="people-year-filter"
+            v-model="pastYear"
+            class="table-filter"
+            :options="pastYearOptions"
+            :disabled="loading"
+            @change="reloadForYear"
+          />
+        </div>
       </template>
       <template #stats>
         {{ mentors.length }} mentor{{ mentors.length === 1 ? '' : 's' }} registered
       </template>
-      <template #search-side>
+      <template v-if="!isPast" #search-side>
         <div class="admin-mentors__inactive-days">
           <label for="inactive-days-input" class="admin-mentors__inactive-label">Idle after</label>
           <input
@@ -83,7 +95,7 @@
       <template #cell-lastMessage="{ row }">
         <span
           v-if="mentorOf(row).lastMessageAt"
-          :class="{ 'admin-mentors__danger': lastMessageDays(mentorOf(row).lastMessageAt!) >= inactiveDays }"
+          :class="{ 'admin-mentors__danger': !isPast && lastMessageDays(mentorOf(row).lastMessageAt!) >= inactiveDays }"
         >
           {{ relativeDays(mentorOf(row).lastMessageAt!) }}
         </span>
@@ -200,7 +212,13 @@ const {
   bulkMessage,
   runBulkStatus,
   onReplaceConfirmed,
-  load
+  load,
+  reloadForYear,
+  pastYear,
+  pastYears,
+  pastYearOptions,
+  isPast,
+  togglePast
 } = useAdminMentorsView()
 
 const columns: DataTableColumn[] = [
@@ -258,7 +276,7 @@ const onSelected = (ids: Array<string | number>) => {
 }
 
 const rowClass = (row: Record<string, unknown>) =>
-  mentorConcern(mentorOf(row), inactiveDays.value) ? 'admin-mentors__row--inactive' : undefined
+  !isPast.value && mentorConcern(mentorOf(row), inactiveDays.value) ? 'admin-mentors__row--inactive' : undefined
 
 const mentorImportOpen = ref(false)
 
@@ -270,13 +288,18 @@ onMounted(() => {
   void load()
 })
 
+// Those added while looking back are this year's.
 const onMentorsImported = () => {
-  void load()
+  if (isPast.value) togglePast()
+  else void load()
 }
 
 defineExpose({
   openMentorImport,
-  loading
+  loading,
+  pastYears,
+  isPast,
+  togglePast
 })
 
 </script>

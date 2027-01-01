@@ -10,6 +10,9 @@ const usersView = ref<InstanceType<typeof AdminUsersView> | null>(null)
 
 defineExpose({
   openCreate: () => usersView.value?.openCreate(),
-  loading: computed(() => usersView.value?.loading ?? false)
+  loading: computed(() => usersView.value?.loading ?? false),
+  pastYears: computed(() => usersView.value?.pastYears ?? []),
+  isPast: computed(() => usersView.value?.isPast ?? false),
+  togglePast: () => usersView.value?.togglePast()
 })
 </script>

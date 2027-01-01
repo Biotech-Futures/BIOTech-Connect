@@ -1,17 +1,31 @@
 from typing import TypedDict, Optional, List, Dict, Any, Tuple
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Count, F, Q
 
 from apps.common.rbac import is_admin, users_with_role
 from apps.common.role_names import ROLE_ADMIN, try_get_role_by_name
 from apps.tasks.models import RoleTask, RoleTaskCompletion, CreatorRole
 
+from .past_years import archived_in, past_years
 
-def _admin_visible_role_tasks():
+
+def _admin_visible_role_tasks(year: Optional[int] = None):
     """RoleTask definitions are global admin bookkeeping — no per-user scoping
-    needed, unlike Task's group/individual visibility rules."""
-    return RoleTask.objects.active().select_related("role", "created_by")
+    needed, unlike Task's group/individual visibility rules. With ``year``,
+    that earlier challenge year's."""
+    role_tasks = RoleTask.objects.active() if year is None else archived_in(RoleTask, year)
+    return role_tasks.select_related("role", "created_by")
+
+
+def _past_completions(role_tasks: List[RoleTask]) -> Dict[int, Tuple[int, int]]:
+    """{role_task_id: (completed_count, 0)} for an earlier year's: who held
+    the role then isn't on record, so only how many completed each is."""
+    done = (
+        RoleTaskCompletion.objects.filter(role_task__in=role_tasks, completed=True)
+        .values_list("role_task_id").annotate(count=Count("pk"))
+    )
+    return {role_task_id: (count, 0) for role_task_id, count in done}
 
 
 def _completion_progress(role_tasks: List[RoleTask]) -> Dict[int, Tuple[int, int]]:
@@ -115,8 +129,12 @@ def list_admin_role_tasks(
     limit: int = 10,
     sort_by: str = "createdAt",
     sort_order: str = "desc",
+    search: Optional[str] = None,
+    year: Optional[int] = None,
 ) -> RoleTaskResponseDict:
-    """List role-task definitions visible to the requesting admin."""
+    """List role-task definitions visible to the requesting admin, or with
+    ``year`` those archived from an earlier challenge year, and the earlier
+    years to look back at. ``search`` is matched against the name and description."""
     if not is_admin(requesting_user):
         return {"msg": "Not permitted", "data": None}
 
@@ -136,12 +154,14 @@ def list_admin_role_tasks(
     elif sort_order == "desc":
         order_by = [f"-{field}" if field != "id" else field for field in order_by]
 
-    qs = _admin_visible_role_tasks().order_by(*order_by)
+    qs = _admin_visible_role_tasks(year).order_by(*order_by)
+    if search:
+        qs = qs.filter(Q(name__icontains=search) | Q(description__icontains=search))
 
     offset = (page - 1) * limit
     total = qs.count()
     page_items = list(qs[offset:offset + limit])
-    progress_by_id = _completion_progress(page_items)
+    progress_by_id = _completion_progress(page_items) if year is None else _past_completions(page_items)
     items = [_serialize_role_task(rt, progress_by_id.get(rt.id)) for rt in page_items]
     has_more = offset + len(items) < total
 
@@ -153,6 +173,7 @@ def list_admin_role_tasks(
             "page": page,
             "limit": limit,
             "has_more": has_more,
+            "past_years": past_years(RoleTask),
         },
     }
 

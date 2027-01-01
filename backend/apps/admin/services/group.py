@@ -18,12 +18,14 @@ from apps.groups.models import (
     next_group_number,
     saving_group_name,
 )
-from apps.groups.models.groups import default_group_year
+from apps.groups.models.groups import default_group_year, duplicate_name_message, normalise_group_name
 from apps.chat.models import Messages
 from apps.chat.serializers import MessageSerializer
 from apps.chat.views import publish_new_message
 from apps.users.models import User, StudentProfile, UserInterest
 from apps.audit.services import log_audit_event
+
+from .past_years import in_group, past_years, saved_details, then_in_group
 
 
 # Type definitions
@@ -123,12 +125,13 @@ def compute_mutual_interests(members: List[dict]) -> List[MutualInterestDict]:
     return mutual
 
 
-def _build_groups(base_rows: List[GroupBaseRow]) -> List[GroupDict]:
+def _build_groups(base_rows: List[GroupBaseRow], *, year: Optional[int] = None) -> List[GroupDict]:
     """
     Build complete group objects with members and mentor information.
     
     Args:
         base_rows: List of basic group information
+        year: The earlier challenge year they're from: who was in them then, as they were
         
     Returns:
         List of complete Group dictionaries
@@ -141,16 +144,14 @@ def _build_groups(base_rows: List[GroupBaseRow]) -> List[GroupDict]:
     # Fetch all active members for these groups
     members_qs = list(
         GroupMembership.objects
-        .filter(
-            group_id__in=group_ids,
-            left_at__isnull=True
-        )
+        .filter(in_group(past=year is not None), group_id__in=group_ids)
         .select_related("user", "user__studentprofile", "user__studentprofile__supervisor", "user__studentprofile__supervisor__user")
         .order_by("group_id", "id")
     )
     
     # Fetch interests for all users in these groups
     user_ids = [m.user_id for m in members_qs]
+    then = saved_details(year, user_ids) if year is not None else {}
     interests_by_user = {}
     if user_ids:
         user_interests = (
@@ -188,6 +189,11 @@ def _build_groups(base_rows: List[GroupBaseRow]) -> List[GroupDict]:
             "membershipId": membership.id,
             "interests": user_ints,
         }
+        was = then.get(user.id)
+        if was:
+            member.update(
+                name=f"{was['firstName']} {was['lastName']}".strip(), email=was["email"], interests=was["interests"],
+            )
         
         if role == GroupMembership.MembershipRoleChoices.MENTOR:
             mentor_by_group_id[membership.group_id] = member
@@ -200,7 +206,7 @@ def _build_groups(base_rows: List[GroupBaseRow]) -> List[GroupDict]:
                     supervisor_name = f"{supervisor_user.first_name} {supervisor_user.last_name}".strip() or supervisor_user.email or ""
             except Exception:
                 supervisor_name = ""
-            member["supervisorName"] = supervisor_name or None
+            member["supervisorName"] = (was["supervisorName"] if was else supervisor_name) or None
             if membership.group_id not in members_by_group_id:
                 members_by_group_id[membership.group_id] = []
             members_by_group_id[membership.group_id].append(member)
@@ -232,7 +238,7 @@ def _build_groups(base_rows: List[GroupBaseRow]) -> List[GroupDict]:
     return result
 
 
-def _member_match(term: str) -> Exists:
+def _member_match(term: str, *, past: bool = False) -> Exists:
     """Groups with a current member whose name or email contains ``term``.
 
     "Member" is any current ``GroupMembership`` - student, mentor or
@@ -241,8 +247,8 @@ def _member_match(term: str) -> Exists:
     """
     return Exists(
         GroupMembership.objects.filter(
+            in_group(past=past),
             group_id=OuterRef("id"),
-            left_at__isnull=True,
         ).filter(
             Q(user__first_name__icontains=term)
             | Q(user__last_name__icontains=term)
@@ -256,6 +262,7 @@ def _build_group_where(
     search_group: Optional[str] = None,
     mentor_status: Optional[str] = None,
     search: Optional[str] = None,
+    year: Optional[int] = None,
 ) -> Q:
     """
     Build query conditions for filtering groups.
@@ -265,6 +272,7 @@ def _build_group_where(
         search_group: Search by group name
         mentor_status: Filter by mentor status ("matched" or "unmatched")
         search: Search by group name *or* member name (AM11)
+        year: An earlier challenge year, for the groups archived from it
 
     Conditions are ANDed, so the search terms narrow each other. ``search`` is
     the one the groups page sends: its single box matches either side, while
@@ -274,7 +282,8 @@ def _build_group_where(
     Returns:
         Q object with combined conditions
     """
-    conditions = [Q(deleted_at__isnull=True)]
+    past = year is not None
+    conditions = [Q(year=year, archived_at__isnull=False) if past else Q(deleted_at__isnull=True)]
 
     if search_group:
         conditions.append(Q(group_name__icontains=search_group))
@@ -283,9 +292,9 @@ def _build_group_where(
     if mentor_status:
         mentor_membership_exists = Exists(
             GroupMembership.objects.filter(
+                in_group(past=past),
                 group_id=OuterRef("id"),
                 membership_role=GroupMembership.MembershipRoleChoices.MENTOR,
-                left_at__isnull=True,
             )
         )
         
@@ -296,12 +305,12 @@ def _build_group_where(
     
     # Filter by member name
     if search_name:
-        conditions.append(_member_match(search_name))
+        conditions.append(_member_match(search_name, past=past))
 
     # AM11: the groups page's one box. A group matches on its own name or on
     # any of its current members', so searching a student finds their group.
     if search:
-        conditions.append(Q(group_name__icontains=search) | _member_match(search))
+        conditions.append(Q(group_name__icontains=search) | _member_match(search, past=past))
     
     return Q(*conditions)
 
@@ -345,6 +354,7 @@ def query_groups(
     sort_by: str = "createdAt",
     sort_order: str = "desc",
     search: Optional[str] = None,
+    year: Optional[int] = None,
 ) -> dict:
     """
     Query groups with pagination and filtering.
@@ -356,12 +366,16 @@ def query_groups(
         search_group: Search by group name
         mentor_status: Filter by mentor status
         search: Search by group name or member name
+        year: An earlier challenge year, for the groups archived from it, with
+            who was in them then
 
     Returns:
-        Dictionary with groups, pagination, and metadata
+        Dictionary with groups, pagination, and metadata, and the earlier years to look back at
     """
     offset = (page - 1) * limit
-    where = _build_group_where(search_name, search_group, mentor_status, search)
+    past = year is not None
+    where = _build_group_where(search_name, search_group, mentor_status, search, year)
+    members = in_group(past=past, prefix="groupmembership__")
 
     # Get total count
     total = Groups.objects.filter(where).count()
@@ -385,8 +399,7 @@ def query_groups(
             group_name_key=group_name_sort_key(),
             member_count=Count(
                 "groupmembership",
-                filter=Q(
-                    groupmembership__left_at__isnull=True,
+                filter=members & Q(
                     groupmembership__membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
                 ),
                 distinct=True,
@@ -398,8 +411,7 @@ def query_groups(
                     F("groupmembership__user__last_name"),
                     output_field=CharField(),
                 ),
-                filter=Q(
-                    groupmembership__left_at__isnull=True,
+                filter=members & Q(
                     groupmembership__membership_role=GroupMembership.MembershipRoleChoices.MENTOR,
                 ),
             ),
@@ -426,7 +438,7 @@ def query_groups(
     ]
     
     # Build complete groups
-    items = _build_groups(formatted_rows)
+    items = _build_groups(formatted_rows, year=year)
     has_more = offset + len(items) < total
     
     return {
@@ -437,6 +449,7 @@ def query_groups(
             "page": page,
             "limit": limit,
             "has_more": has_more,
+            "past_years": past_years(Groups),
         },
     }
 
@@ -750,7 +763,8 @@ def update_group(group_id: str, name: Optional[str] = None, initiated_by=None) -
 @transaction.atomic
 def remove_group_member(group_id: str, user_id: int, initiated_by=None) -> dict:
     """
-    Remove a student member from a group.
+    Remove a student from a group, or its mentor (who then left it, as when
+    unassigned on Matched Groups, and isn't emailed).
     
     Args:
         group_id: The group ID as string
@@ -767,7 +781,7 @@ def remove_group_member(group_id: str, user_id: int, initiated_by=None) -> dict:
     if not _fetch_group_base_by_id(gid):
         return {"msg": "Group not found", "data": None}
     
-    # Find and verify membership (must be a student)
+    # Find and verify membership (a student's or a mentor's)
     try:
         membership = GroupMembership.objects.get(
             group_id=gid,
@@ -775,8 +789,8 @@ def remove_group_member(group_id: str, user_id: int, initiated_by=None) -> dict:
             left_at__isnull=True,
         )
         
-        # Verify user is a student
-        if not StudentProfile.objects.filter(user_id=user_id).exists():
+        is_mentor = membership.membership_role == GroupMembership.MembershipRoleChoices.MENTOR
+        if not is_mentor and not StudentProfile.objects.filter(user_id=user_id).exists():
             return {"msg": "Group member not found", "data": None}
         
     except GroupMembership.DoesNotExist:
@@ -789,8 +803,11 @@ def remove_group_member(group_id: str, user_id: int, initiated_by=None) -> dict:
         action="remove_members",
         before_state={"userIds": [user_id]},
     )
-    # Delete the membership
-    membership.delete()
+    if is_mentor:
+        membership.left_at = timezone.now()
+        membership.save(update_fields=["left_at"])
+    else:
+        membership.delete()
     
     # Return updated group
     base_row = _fetch_group_base_by_id(gid)
@@ -802,6 +819,94 @@ def remove_group_member(group_id: str, user_id: int, initiated_by=None) -> dict:
         "msg": "Group member removed successfully",
         "data": groups[0] if groups else None,
     }
+
+
+def _past_group(group_id, year: int) -> Optional[Groups]:
+    """An earlier challenge year's, archived by Start new year; locked."""
+    if not str(group_id).isdigit():
+        return None
+    return Groups.objects.select_for_update().filter(pk=int(group_id), year=year, archived_at__isnull=False).first()
+
+
+def _past_group_answer(group: Groups, msg: str) -> dict:
+    creator = group.created_by
+    return {"msg": msg, "data": _build_groups([{
+        "id": group.id, "name": group.group_name, "created_at": group.created_at, "formed_by": group.formed_by,
+        "created_by_name": _person_name(creator.first_name, creator.last_name, creator.email) if creator else "",
+    }], year=group.year)[0]}
+
+
+@transaction.atomic
+def rename_past_group(group_id, year: int, name, initiated_by=None) -> dict:
+    """Correct the name of an earlier challenge year's group."""
+    group = _past_group(group_id, year)
+    if group is None:
+        return {"msg": "Group not found", "data": None}
+    try:
+        cleaned = _clean_group_name(name)
+    except ValueError as exc:
+        return {"msg": str(exc), "data": None}
+    others = Groups.objects.filter(year=year, archived_at__isnull=False).exclude(pk=group.pk)
+    if normalise_group_name(cleaned) in {normalise_group_name(other) for other in others.values_list("group_name", flat=True)}:
+        return {"msg": duplicate_name_message(cleaned, year), "data": None}
+    before = group.group_name
+    group.group_name = cleaned
+    group.save(update_fields=["group_name"])
+    log_audit_event(
+        actor=initiated_by, entity_type="group", entity_id=group.pk, action="update",
+        before_state={"name": before}, after_state={"name": cleaned},
+    )
+    return _past_group_answer(group, "Group updated successfully")
+
+
+@transaction.atomic
+def remove_past_member(group_id, year: int, user_id: int, initiated_by=None) -> dict:
+    """Take someone out of an earlier challenge year's group, as if never in it."""
+    group = _past_group(group_id, year)
+    removed = group and GroupMembership.objects.filter(then_in_group(year), group=group, user_id=user_id).delete()[0]
+    if not removed:
+        return {"msg": "Group member not found", "data": None}
+    log_audit_event(
+        actor=initiated_by, entity_type="group", entity_id=group.pk, action="remove_members",
+        before_state={"userIds": [user_id]},
+    )
+    return _past_group_answer(group, "Group member removed successfully")
+
+
+@transaction.atomic
+def add_past_members(group_id, year: int, user_ids, initiated_by=None) -> dict:
+    """Put students of an earlier challenge year in one of its groups: ones
+    who were in none, up to a group's size."""
+    from .match import DEFAULT_GROUP_MAX_SIZE
+
+    group = _past_group(group_id, year)
+    if group is None:
+        return {"msg": "Group not found", "data": None}
+    try:
+        ids = list(dict.fromkeys(int(user_id) for user_id in user_ids or []))
+    except (TypeError, ValueError):
+        ids = []
+    then = saved_details(year, ids)
+    if not ids or any(then.get(user_id, {}).get("role") != "student" for user_id in ids):
+        return {"msg": f"Choose students from {year}", "data": None}
+    if GroupMembership.objects.filter(then_in_group(year), user_id__in=ids).exists():
+        return {"msg": "One of them was already in a group", "data": None}
+    students = GroupMembership.objects.filter(
+        then_in_group(year), group=group, membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
+    ).count()
+    if students + len(ids) > DEFAULT_GROUP_MAX_SIZE:
+        return {"msg": f"A group has at most {DEFAULT_GROUP_MAX_SIZE} students", "data": None}
+    GroupMembership.objects.bulk_create([
+        GroupMembership(
+            group=group, user_id=user_id, membership_role=GroupMembership.MembershipRoleChoices.STUDENT,
+            joined_at=group.archived_at, left_at=group.archived_at,
+        )
+        for user_id in ids
+    ])
+    log_audit_event(
+        actor=initiated_by, entity_type="group", entity_id=group.pk, action="add_members", after_state={"userIds": ids},
+    )
+    return _past_group_answer(group, "Students added successfully")
 
 
 @transaction.atomic

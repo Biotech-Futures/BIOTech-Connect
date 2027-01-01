@@ -89,6 +89,16 @@ export interface RegistrationWarning {
   message: string
 }
 
+/** Ready to save but for the code emailed to whoever's registering. */
+export interface RegistrationEmailCode {
+  email: string
+  /** Whether it was emailed now. Asked for too often it isn't: the one they
+   *  have still works. */
+  sent: boolean
+  /** Seconds until it can be sent again. */
+  resendIn: number
+}
+
 export type RegistrationGatewayResult =
   | { ok: true; receipt: RegistrationReceipt }
   | {
@@ -96,11 +106,17 @@ export type RegistrationGatewayResult =
       message: string
       fieldErrors?: Record<string, string>
       warnings?: RegistrationWarning[]
+      /** Nothing's wrong: they confirm their email address first. */
+      confirmEmail?: RegistrationEmailCode
     }
 
 export interface RegistrationSubmitOptions {
+  /** Photos to send with it, by whose they are: the form's path to them. */
+  attachments?: Record<string, File>
   invitationToken?: string
   idempotencyKey?: string
+  /** The code emailed to them, to confirm their address (confirmEmail). */
+  emailCode?: string
   overrides?: Record<string, boolean>
   /** An admin's students' supervisor, by their email, on a supervisor
    *  journey (Management > Registration); only one that was chosen. */
@@ -113,6 +129,12 @@ export interface RegistrationGateway {
     request: RegistrationRequest,
     options?: RegistrationSubmitOptions,
   ): Promise<RegistrationGatewayResult>
+  /** Check a spreadsheet's students as submitting them would, saving nothing,
+   *  when this gateway can: what's wrong, or to confirm; null for nothing. */
+  checkRegistration?(
+    request: RegistrationRequest,
+    options: Pick<RegistrationSubmitOptions, 'invitationToken' | 'overrides' | 'supervisorEmail'>,
+  ): Promise<Extract<RegistrationGatewayResult, { ok: false }> | null>
   /** Check the registration's email addresses before submitting it
    *  (emailPrecheck.ts), when this gateway can. Never throws. */
   checkEmails?(

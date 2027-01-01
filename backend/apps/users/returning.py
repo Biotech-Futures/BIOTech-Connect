@@ -7,7 +7,6 @@ An admin setting a student from an earlier year back to Active on Admin >
 Users brings them back the same way (``bring_back_for_this_year``)."""
 from __future__ import annotations
 
-from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -113,7 +112,7 @@ def bring_back_for_this_year(user: User, now=None) -> bool:
     profile.save()
     if not user_has_role(user, ROLE_STUDENT):
         RoleAssignmentHistory.objects.create(
-            user=user, role=get_role_by_name(ROLE_STUDENT), valid_from=now, valid_to=now + timedelta(weeks=6),
+            user=user, role=get_role_by_name(ROLE_STUDENT), valid_from=now, valid_to=None,
         )
     transaction.on_commit(lambda: email_registered_guardians([user.pk]))
     return True
